@@ -283,5 +283,60 @@ function oscillator(graph,cut,name,parent,attrs,targetId,targetInput) {
   if(targetId&&targetInput)graph.connect(oscId,'id',targetId,targetInput);
   return oscId;
 }
-return {text:text,textSubMesh:textSubMesh,glyphs:glyphs,font:font,sample:sample,shape:shape,duplicator:duplicator,stagger:stagger,oscillator:oscillator};
+/* Native Cavalry Falloff Behaviour helper. Same connect contract as Stagger/Oscillator. */
+function falloff(graph,cut,name,parent,attrs,targetId,targetInput) {
+  var id=graph.add('falloff',name,parent,cut.start,cut.end,attrs||{});
+  if(targetId&&targetInput)graph.connect(id,'id',targetId,targetInput);
+  return id;
+}
+/* Native Cavalry Connect Shape helper. The caller decides the output/input pair because the
+   behaviour is opt-in: the host profile can disable it without changing the rest of the recipe. */
+function connectShape(graph,cut,name,parent,attrs,targetId,targetInput) {
+  var id=graph.add('connectShape',name,parent,cut.start,cut.end,attrs||{});
+  if(targetId&&targetInput)graph.connect(id,'id',targetId,targetInput);
+  return id;
+}
+/* Two linearDistribution passes make a grid without depending on gridDistribution attribute names. */
+function gridDuplicator(graph,cut,name,parent,inputId,columns,rows,stepX,stepY,attrs) {
+  if(!(columns>0&&rows>0))throw new Error('Invalid grid size');
+  var rowsDup=duplicator(graph,cut,name+' / rows',parent,inputId,'linearDistribution',
+    {'generator.count':columns,'generator.size':stepX*(columns-1),'generator.direction':0});
+  return duplicator(graph,cut,name,parent,rowsDup,'linearDistribution',
+    Object.assign({},attrs||{}, {'generator.count':rows,'generator.size':stepY*(rows-1),'generator.direction':1}));
+}
+/* Deterministic colour picker for multi-colour patterns (not a host node). */
+function colorArray(colors,index) {
+  if(!Array.isArray(colors)||!colors.length)return null;
+  return colors[((index|0)%colors.length+colors.length)%colors.length];
+}
+/* Clone a null root and every descendant, including behaviour/deformer edges inside the subtree.
+   Treatments use this so a compacted textShape keeps its Sub-Mesh and Stagger instead of being
+   copied as a bare, un-animated text layer. */
+function cloneSubtree(graph,rootId,label,parentId) {
+  var root=graph.byId[rootId];
+  if(!root)throw new Error('Missing clone root '+rootId);
+  var map=Object.create(null), ids=[];
+  function cloneNode(src,parent) {
+    var nid=graph.add(src.type,src.name+' / '+label,parent,src.start,src.end,
+      JSON.parse(JSON.stringify(src.attrs)),src.commands?JSON.parse(JSON.stringify(src.commands)):null);
+    var dst=graph.byId[nid];
+    dst.keys=JSON.parse(JSON.stringify(src.keys));
+    if(src.generator)graph.setGenerator(nid,src.generator);
+    map[src.id]=nid;ids.push(nid);
+    return nid;
+  }
+  var newRoot=cloneNode(root,parentId===undefined?root.parent:parentId);
+  var queue=[rootId];
+  while(queue.length){
+    var pid=queue.shift();
+    var children=graph.layers.filter(function(n){return n.parent===pid&&!map[n.id];});
+    children.forEach(function(child){cloneNode(child,map[pid]);queue.push(child.id);});
+  }
+  graph.edges.forEach(function(e){
+    if(map[e.from]&&map[e.to])graph.edges.push({from:map[e.from],output:e.output,to:map[e.to],input:e.input});
+  });
+  return {root:newRoot,ids:ids,map:map};
+}
+return {text:text,textSubMesh:textSubMesh,glyphs:glyphs,font:font,sample:sample,shape:shape,duplicator:duplicator,stagger:stagger,oscillator:oscillator,
+  falloff:falloff,connectShape:connectShape,gridDuplicator:gridDuplicator,colorArray:colorArray,cloneSubtree:cloneSubtree};
 })(JZNative,JZGraph);

@@ -17,6 +17,10 @@ function wrap(v, m) {
   return ((v % m) + m) % m;
 }
 
+function useDup(c) {
+  return !(c.options && c.options.hostProfile && c.options.hostProfile.duplicator === false);
+}
+
 function glowOf(sc) {
   var L = H.lum(sc.bg);
   var list = [sc.accent, sc.accent2, sc.ghostA, sc.ghostB, sc.fg];
@@ -581,11 +585,60 @@ register('eqBars', 'src/11p_looks.js', function (c) {
   var clk = H.bgClock(c, 'eqBars');
   var seed = H.p(P, 'seed', 1), n = Math.min(40, Math.max(8, Math.round(H.p(P, 'n', 32)))), bw = W / n;
   var mode = P.mode || 'bottom', k = H.p(P, 'k', 0.11), main = H.layC(c.sc, k), cap = H.tintC(c.sc, 0.4);
-  var maxH = Hh * 0.32;
+  var maxH = Hh * 0.32, barW = Math.max(2, bw * 0.62), capH = Math.max(2, bw * 0.12);
+  var arch = 0.55 + 0.45 * 2 / Math.PI;
+  function lvlBase(e, f) {
+    var t = clk.absTime(f), q = clk.enter(f, 0.4);
+    var en = e.energy != null ? e.energy : 0.45 + 0.2 * R.noise(t * 2, seed);
+    var bt = Math.exp(-e.beat(0.5).since * 6);
+    var nz = 0.5 + 0.5 * R.noise(t * 4, seed + 17);
+    return Math.max(0.02, cl((arch * (0.25 + 0.75 * en) * (0.55 + 0.45 * nz) + bt * 0.18 * nz) * q));
+  }
+  if (useDup(c)) {
+    /* 1 bar source + 1 cap source + linearDistribution Duplicators + shapeTimeOffset
+       Staggers replace up to 3*n per-bar layers. */
+    var span = Math.max(1, Math.round(c.comp.fps * 0.45));
+    function dupRow(src, y, label) {
+      var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / ' + label, c.parent, src, 'linearDistribution', {
+        'generator.count': n,
+        'generator.size': (n - 1) * bw,
+        'generator.direction': 0,
+        position: [bw * 0.19 + (n - 1) * bw / 2 - W / 2, y]
+      });
+      C.stagger(c.graph, c.cut, c.cut.id + ' / ' + label + ' phase', dup, 0, span, dup, 'shapeTimeOffset');
+      V.animate(c, dup, function (e, f) { return { alpha: clk.enter(f, 0.4) }; });
+      return dup;
+    }
+    function source(cmds, label, animate) {
+      var id = C.shape(c.graph, c.cut, c.cut.id + ' / ' + label + ' source', c.parent, cmds, { fill: main, alpha: 1 });
+      c.graph.byId[id].attrs.hidden = true;
+      if (animate) V.animate(c, id, animate);
+      return id;
+    }
+    if (mode === 'center') {
+      dupRow(source(G.rect(0, -maxH * 0.7, barW, maxH * 1.4), 'EQ center',
+        function (e, f) { return { 'scale.y': lvlBase(e, f) }; }), 0, 'EQ center');
+      return;
+    }
+    dupRow(source(G.rect(0, 0, barW, maxH), 'EQ bar',
+      function (e, f) { return { 'scale.y': lvlBase(e, f) }; }), -Hh / 2, 'EQ bars');
+    var capSrc = C.shape(c.graph, c.cut, c.cut.id + ' / EQ cap source', c.parent,
+      G.rect(0, 0, barW, capH), { fill: cap, alpha: 1 });
+    c.graph.byId[capSrc].attrs.hidden = true;
+    V.animate(c, capSrc, function (e, f) {
+      return { 'position.y': maxH * lvlBase(e, f) + bw * 0.18 };
+    });
+    dupRow(capSrc, -Hh / 2, 'EQ caps');
+    if (mode === 'mirror') {
+      dupRow(source(G.rect(0, -maxH * 0.7, barW, maxH * 0.7), 'EQ mirror',
+        function (e, f) { return { 'scale.y': lvlBase(e, f) }; }), Hh / 2, 'EQ mirror');
+    }
+    return;
+  }
   for (var i = 0; i < n; i++) {
     (function (idx) {
       var sh = 0.55 + 0.45 * Math.sin(Math.PI * (idx + 0.5) / n);
-      var xScene = idx * bw + bw * 0.19 - W / 2, barW = Math.max(2, bw * 0.62);
+      var xScene = idx * bw + bw * 0.19 - W / 2;
       function lvlAt(e, f) {
         var t = clk.absTime(f), q = clk.enter(f, 0.4);
         var en = e.energy != null ? e.energy : 0.45 + 0.2 * R.noise(t * 2, seed);
@@ -604,7 +657,7 @@ register('eqBars', 'src/11p_looks.js', function (c) {
         c.graph.byId[bBar].attrs.position = [xScene, -Hh / 2];
         V.animate(c, bBar, function (e, f) { return { 'scale.y': lvlAt(e, f) }; });
         var capId = C.shape(c.graph, c.cut, c.cut.id + ' / EQ cap ' + idx, c.parent,
-          G.rect(0, 0, barW, Math.max(2, bw * 0.12)), { fill: cap, alpha: 1 });
+          G.rect(0, 0, barW, capH), { fill: cap, alpha: 1 });
         V.animate(c, capId, function (e, f) {
           var l = lvlAt(e, f);
           return { 'position.x': xScene, 'position.y': -Hh / 2 + maxH * l + bw * 0.18 };
@@ -618,7 +671,7 @@ register('eqBars', 'src/11p_looks.js', function (c) {
       }
     })(i);
   }
-});
+}, ['Bars and caps use linearDistribution Duplicators with a shapeTimeOffset Stagger; the per-bar arch is averaged.']);
 
 /* 18. borderFrame */
 register('borderFrame', 'src/11p_looks.js', function (c) {
@@ -700,6 +753,29 @@ register('noiseField', 'src/11p_looks.js', function (c) {
   var cell = U / n, cols = Math.min(34, Math.ceil(W / cell)), rows = Math.min(24, Math.ceil(Hh / cell));
   var k = H.p(P, 'k', 0.07), th = H.p(P, 'th', 0.6);
   var dx = (W - cols * cell) / 2, dy = (Hh - rows * cell) / 2;
+  if (useDup(c)) {
+    /* 1 cell source + 2-pass linearDistribution grid Duplicator + Staggers replace the
+       cols*rows editable cells; the flicker comes from one sampled alpha track read at
+       staggered times instead of per-cell random keys. */
+    var cellSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Noise cell source', c.parent,
+      G.rect(0, 0, Math.max(2, cell - 1), Math.max(2, cell - 1)), { fill: H.layC(c.sc, k), alpha: 1 });
+    c.graph.byId[cellSrc].attrs.hidden = true;
+    V.animate(c, cellSrc, function (e, f) {
+      var t = clk.absTime(f), q = clk.enter(f, 0.3), st = Math.floor(t * 8);
+      var v = 0.5 + 0.5 * R.noise(t * 0.7, seed + 31) + (N.random(seed, st, 5) - 0.5) * 0.35;
+      if (v < th + (1 - q) * 0.4) return { alpha: 0 };
+      var m = v > th + 0.2 ? 1.5 : v > th + 0.1 ? 1.0 : 0.6;
+      return { alpha: cl(m) * q };
+    });
+    var grid = C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / Noise cells', c.parent, cellSrc,
+      cols, rows, cell, cell, {
+        position: [dx - W / 2 + (cols - 1) * cell / 2, Hh / 2 - dy - (cell - 1) + (rows - 1) * cell / 2]
+      });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Noise cell fade', grid, 20, 100, grid, 'shapeOpacity');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Noise cell phase', grid,
+      -Math.round(c.comp.fps * 0.6), 0, grid, 'shapeTimeOffset');
+    return;
+  }
   for (var j = 0; j < rows; j++) {
     for (var i = 0; i < cols; i++) {
       if ((i + j) % 2 !== 0 && N.random(seed, i, j, 1) < 0.35) continue;
@@ -719,7 +795,7 @@ register('noiseField', 'src/11p_looks.js', function (c) {
       })(i, j);
     }
   }
-});
+}, ['Cells use a two-pass linearDistribution grid Duplicator with staggered opacity/phase instead of per-cell layers; accent cells are omitted.']);
 
 /* 21. hrFailingLamp (src/11p_horror3.js) */
 register('hrFailingLamp', 'src/11p_horror3.js', function (c) {
