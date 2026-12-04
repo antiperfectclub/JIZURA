@@ -56,6 +56,25 @@ Graph.prototype.validate=function() {
     }
   }); return this;
 };
+function writeText(id, expected) {
+  if (typeof expected !== 'string') throw new Error('Expected text string');
+  var attempts = [
+    { key: 'text', payload: { text: expected } },
+    { key: 'text', payload: { text: { text: expected } } },
+    { key: 'string', payload: { string: expected } },
+    { key: 'text.text', payload: { 'text.text': expected } }
+  ];
+  var actual = null;
+  for (var i = 0; i < attempts.length; i++) {
+    try {
+      api.set(id, attempts[i].payload);
+      var raw = api.get(id, attempts[i].key);
+      actual = typeof raw === 'string' ? raw : (raw && typeof raw.text === 'string' ? raw.text : raw);
+      if (actual === expected) return;
+    } catch (e) {}
+  }
+  throw new Error('Text write/readback mismatch: expected ' + codepoints(expected) + '; got ' + codepoints(actual));
+}
 Graph.prototype.emit=function(options) {
   this.validate(); options=options||{};
   var self=this, map={}, created=[], errors=(this.emitErrors||[]).slice(), failed=Object.create(null);
@@ -63,7 +82,6 @@ Graph.prototype.emit=function(options) {
   try {
     compId=api.createComp(options.title||'JIZURA'); created.push(compId); api.setActiveComp(compId);
   } catch(error) {
-    /* Only an impossible composition creation aborts the whole import. */
     if(created.length) created.slice().reverse().forEach(function(id){try{api.deleteLayer(id);}catch(e){}});
     if(oldComp)try{api.setActiveComp(oldComp);api.setFrame(oldFrame);}catch(e2){}
     throw error;
@@ -110,8 +128,6 @@ Graph.prototype.emit=function(options) {
       delete attrs.stroke;
       delete attrs.alpha;
 
-      /* Once textShape is created, never delete it on attribute/readback mismatches. Record every
-         host quirk so the lyrics remain in the composition and diagnostics show the exact cause. */
       function checkAttr(key) {
         if (typeof api.hasAttribute === 'function' && !api.hasAttribute(id, key)) {
           throw new Error('Attribute unavailable: ' + key);
@@ -137,35 +153,10 @@ Graph.prototype.emit=function(options) {
       if (isText) {
         var rawText = attrs.text;
         delete attrs.text;
-        attempt('text', function () {
-          var wrote = false, lastErr = null;
-          var textKeys = ['text', 'string', 'text.text'];
-          for (var ti = 0; ti < textKeys.length; ti++) {
-            var tk = textKeys[ti];
-            try {
-              var payload = {};
-              payload[tk] = rawText;
-              api.set(id, payload);
-              var actual = api.get(id, tk);
-              if (actual === rawText || (actual && typeof actual === 'object' && actual.text === rawText)) {
-                wrote = true;
-                break;
-              }
-              if (typeof actual === 'string' && actual.length) {
-                wrote = true;
-                errors.push({
-                  kind: 'text-attribute', label: n.name + ' / text-readback',
-                  message: 'Unicode readback differed on ' + tk + ': expected ' + codepoints(rawText) + '; got ' + codepoints(actual)
-                });
-                break;
-              }
-              lastErr = new Error('Readback on ' + tk + ' was ' + JSON.stringify(actual));
-            } catch (e) {
-              lastErr = e;
-            }
-          }
-          if (!wrote && lastErr) throw lastErr;
-        });
+        try { writeText(id, rawText); }
+        catch (error) {
+          errors.push({ kind: 'text-integrity', label: n.name, message: String(error && error.message || error) });
+        }
       }
 
       if (isPath || isText) {

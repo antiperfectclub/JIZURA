@@ -49,7 +49,6 @@ function insertBefore(graph,nodeId,targetId){
   var i=graph.layers.indexOf(node), j=graph.layers.indexOf(target);
   if(i>=0&&j>=0&&i>j){graph.layers.splice(i,1);graph.layers.splice(j,0,node);}
 }
-/* Remove only the layers/edges added by one failed recipe or text item. */
 function truncate(graph,layerCount,edgeCount){
   graph.layers.splice(layerCount).forEach(function(n){delete graph.byId[n.id];});
   graph.edges.splice(edgeCount);
@@ -65,7 +64,7 @@ function fontNotice(report,node,cut,options){
   report.fontFallbacks.push({node:node.id,cut:cut.id,requested:requested,used:used,reason:info.reason});
   report.notices.push(node.id+': font '+requested+' -> '+used);
 }
-function addGhosts(graph,comp,cut,cam,textIds,sc,ghostAmt,events,notices){
+function addGhosts(graph,comp,cut,cam,textIds,sc,ghostAmt,events,notices,options){
   if(!(ghostAmt>0.02)||!textIds.length)return;
   var u=Math.min(comp.width,comp.height)/1080, k=ghostAmt*u;
   var chroma=(events||[]).filter(function(e){return (e.type||e.name)==='chroma';});
@@ -75,6 +74,14 @@ function addGhosts(graph,comp,cut,cam,textIds,sc,ghostAmt,events,notices){
   ];
   var anchorId=graph.byId[textIds[0]].parent||textIds[0];
   var alphaScale=N.clamp(0.45*ghostAmt,0.18,0.65);
+  var useDup=!options||!options.hostProfile||options.hostProfile.duplicator!==false;
+  var uniqueParents=[];
+  textIds.forEach(function(tid){
+    var src=graph.byId[tid];
+    if(!src||src.type!=='textShape')return;
+    var pid=src.parent&&src.parent!==cam&&graph.byId[src.parent]?src.parent:tid;
+    if(uniqueParents.indexOf(pid)<0)uniqueParents.push(pid);
+  });
   specs.forEach(function(sp){
     var gNull=graph.add('null',cut.id+' / '+sp.label,cam,cut.start,cut.end,{});
     insertBefore(graph,gNull,anchorId);
@@ -90,6 +97,17 @@ function addGhosts(graph,comp,cut,cam,textIds,sc,ghostAmt,events,notices){
       }
     } else {
       graph.byId[gNull].attrs.position=[sp.off[0]*k,-sp.off[1]*k];
+    }
+    if(useDup){
+      uniqueParents.forEach(function(srcId){
+        var src=graph.byId[srcId];
+        var dup=C.duplicator(graph,{start:src.start,end:src.end},src.name+' / '+sp.label,gNull,srcId,'linearDistribution',{
+          'generator.count':1,'generator.size':0,'material.materialColor':sp.color,alpha:alphaScale
+        });
+        C.stagger(graph,{start:src.start,end:src.end},src.name+' / '+sp.label+' lag',dup,-sp.lag,-sp.lag,dup,'shapeTimeOffset');
+        insertBefore(graph,dup,anchorId);
+      });
+      return;
     }
     var placeMap=Object.create(null);
     textIds.forEach(function(tid){
@@ -116,7 +134,7 @@ function addGhosts(graph,comp,cut,cam,textIds,sc,ghostAmt,events,notices){
       insertBefore(graph,cid,anchorId);
     });
   });
-  notices.push(cut.id+': chromatic ghost copies built as lagged tinted graph layers');
+  notices.push(cut.id+(useDup?': chromatic ghosts built with Duplicator + shapeTimeOffset':': chromatic ghost copies built as lagged tinted graph layers'));
 }
 function addGlow(graph,cut,textIds,glowAmt,notices){
   if(!(glowAmt>0.02)||!textIds.length)return;
@@ -173,7 +191,6 @@ function addTextures(graph,comp,root,sc,tex,texScale,notices){
 }
 function compile(a,options){
   options=options||{};
-  /* Recipes can extend clips or add transition layers; never mutate the caller's assembly. */
   a=JSON.parse(JSON.stringify(a));
   var report=preflight(a), missingMap={};
   report.errors=[];report.fontFallbacks=[];
@@ -209,7 +226,6 @@ function compile(a,options){
   a.cuts.forEach(function(cut){
     var firstLayer=graph.layers.length;
     var P=cut.presets||{},group=graph.add('null',cut.id,cutsRoot,cut.start,cut.end,{}),sc=a.style.schemes[P.scheme||0]||a.style.schemes[0];
-    /* three-node camera rig so shear can be decomposed into rotation > scale > rotation/scale (see packs/p_camera.js) */
     var outer=graph.add('null',cut.id+' / Camera Rotation',group,cut.start,cut.end,{});
     var stretch=graph.add('null',cut.id+' / Camera Stretch',outer,cut.start,cut.end,{});
     var cam=graph.add('null',cut.id+' / Camera',stretch,cut.start,cut.end,{});
@@ -247,10 +263,9 @@ function compile(a,options){
     try{addGlow(graph,cut,ctx.texts,glowAmt,notices);}
     catch(error){truncate(graph,styleLayers,styleEdges);record(report,'style','glow',error,cut.id);}
     styleLayers=graph.layers.length;styleEdges=graph.edges.length;
-    try{addGhosts(graph,a.composition,cut,cam,ctx.texts,sc,ghostAmt,a.events,notices);}
+    try{addGhosts(graph,a.composition,cut,cam,ctx.texts,sc,ghostAmt,a.events,notices,options);}
     catch(error){truncate(graph,styleLayers,styleEdges);record(report,'style','ghost',error,cut.id);}
     dispatch('treat',P.treat,ctx);(P.decor||[]).forEach(function(p){dispatch('decor',p,ctx);});dispatch('cam',P.cam,ctx);
-    /* Transitions are cut-pair recipes: they need the next cut assembled and must not be built in cut order. */
     ctx.layerIds=graph.layers.slice(firstLayer).map(function(n){return n.id;});
     contexts.push(ctx);
   });

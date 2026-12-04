@@ -216,6 +216,37 @@ function text(graph,cut,node,parent,options,animate) {
     }); ids.push(id);
   }); return ids;
 }
+/* Native Cavalry single textShape + Sub-Mesh (Characters) + Stagger (shapeTimeOffset) builder. */
+function textSubMesh(graph,cut,node,parent,options,baseFrames,delayFrames) {
+  var f=font(node,options), start=Math.max(cut.start,cut.origin+(node.delayFrames||0)), end=cut.end;
+  if(start>=end)return [];
+  var place=graph.add('null',node.id+' / Placement',parent,start,end,{
+    position:[node.x-graph.comp.width/2,graph.comp.height/2-node.y],
+    rotation:-(node.rotation||0),scale:[node.sx==null?1:node.sx,1]});
+  var attrs={text:node.text,fontSize:node.size,autoWidth:true,autoHeight:true,
+    horizontalAlignment:node.align==='left'?0:node.align==='right'?2:1,verticalAlignment:1,
+    position:[0,0],rotation:0,scale:[1,1],fill:true,stroke:false,'material.materialColor':node.color};
+  if(f.family&&f.style)attrs.font={font:f.family,style:f.style};
+  var id=graph.add('textShape',node.id+' / Text',place,start,end,attrs);
+  var isStatic=baseFrames.every(function(v){
+    return Math.abs(v.dx)<1e-6&&Math.abs(v.dy)<1e-6&&Math.abs(v.rot)<1e-6&&
+      Math.abs(v.sx-1)<1e-6&&Math.abs(v.sy-1)<1e-6&&Math.abs(v.a-1)<1e-6;
+  });
+  if(isStatic)return [id];
+  var mesh=graph.add('subMesh',node.id+' / Characters',id,start,end,{levelMode:3});
+  graph.connect(mesh,'id',id,'deformers');
+  sample(graph,mesh,start,end,function(frame){
+    var v=baseFrames[frame-start];
+    return {'shapePosition.x':v.dx,'shapePosition.y':-v.dy,shapeRotation:-v.rot,
+      'shapeScale.x':v.sx,'shapeScale.y':v.sy,shapeOpacity:N.clamp(v.a)*100};
+  });
+  if(delayFrames){
+    var chars=Array.from(String(node.text||'').replace(/\s+/g,'')).length;
+    var span=delayFrames*Math.max(0,chars-1);
+    stagger(graph,{start:start,end:end},node.id+' / Character delay',mesh,Math.min(0,span),Math.max(0,span),mesh,'shapeTimeOffset');
+  }
+  return [id];
+}
 /* One editable path. `paint` is either an object {fill, stroke, width, alpha} or the legacy
    (color, width, alpha) arguments. A shape with no paint is an error, never an empty layer. */
 function shape(graph,cut,name,parent,commands,paint,width,alpha) {
@@ -239,5 +270,18 @@ function duplicator(graph,cut,name,parent,inputId,distribution,attrs) {
   graph.connect(inputId,'id',dupId,'shapes');
   return dupId;
 }
-return {text:text,glyphs:glyphs,font:font,sample:sample,shape:shape,duplicator:duplicator};
+/* Native Cavalry Stagger Behaviour helper. */
+function stagger(graph,cut,name,parent,minVal,maxVal,targetId,targetInput,extra) {
+  var attrs=Object.assign({minimum:minVal,maximum:maxVal},extra||{});
+  var stId=graph.add('stagger',name,parent,cut.start,cut.end,attrs);
+  if(targetId&&targetInput)graph.connect(stId,'id',targetId,targetInput);
+  return stId;
+}
+/* Native Cavalry Oscillator Behaviour helper. */
+function oscillator(graph,cut,name,parent,attrs,targetId,targetInput) {
+  var oscId=graph.add('oscillator',name,parent,cut.start,cut.end,attrs||{});
+  if(targetId&&targetInput)graph.connect(oscId,'id',targetId,targetInput);
+  return oscId;
+}
+return {text:text,textSubMesh:textSubMesh,glyphs:glyphs,font:font,sample:sample,shape:shape,duplicator:duplicator,stagger:stagger,oscillator:oscillator};
 })(JZNative,JZGraph);

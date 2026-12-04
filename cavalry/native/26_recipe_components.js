@@ -1,9 +1,8 @@
 /* Native recipe components shared by the requested packs.
  * Loaded after 25_recipe_tools.js and before every pack.
  *
- * The JavaScript Deformer uses its documented native layer type; a different verified type can be supplied
- * through `hostProfile`. The Gaussian-blur layer type remains opt-in through `hostProfile`; without it the
- * build fails instead of drawing an unblurred substitute.
+ * Uses Cavalry-native Sub-Mesh + Stagger for uniform horizontal lyrics and Duplicator + Stagger
+ * (shapeTimeOffset / shapeOpacity) for Comet trails, falling back cleanly when hostProfile disables them.
  */
 var JZRecipeComponents = (function (N, G, C, R) {
 'use strict';
@@ -19,8 +18,6 @@ function param(c, key, fallback) {
   return p[key] == null ? fallback : p[key];
 }
 
-/* One resolver for every recipe: options.fontOverrides, host availability, and fallback are handled by
- * C.font. Recipes must not re-implement (or disagree with) that substitution order. */
 function font(c, node) {
   return C.font(node, c.options || {});
 }
@@ -42,7 +39,6 @@ function bounds(gs) {
   return b;
 }
 
-/* Resting bounds in design space, including node rotation and x-scale. */
 function rest(c) {
   var points = [];
   c.cut.nodes.forEach(function (node) {
@@ -67,7 +63,6 @@ function rest(c) {
   return b;
 }
 
-/* One row per source line: used by kerning and counter-rule graphics. */
 function spans(gs, vertical) {
   var map = Object.create(null);
   gs.forEach(function (g) {
@@ -83,7 +78,6 @@ function spans(gs, vertical) {
 
 function polygon(x0, y0, x1, y1) { return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; }
 
-/* Design space (y down, composition origin at the top left) -> Cavalry path commands. */
 function commands(points, close) {
   if (!points || points.length < 2) throw new Error('Insufficient path points');
   var out = points.map(function (p, i) {
@@ -148,7 +142,6 @@ function changeTrack(n, attr, fn) {
 function axisPoint(vertical, along, cross) { return vertical ? [cross, along] : [along, cross]; }
 function state() { return { dx: 0, dy: 0, rot: 0, sx: 1, sy: 1, a: 1 }; }
 
-/* Convert an item-local clipping polygon into glyph-local Cavalry coordinates after motion. */
 function glyphClip(points, g, s) {
   var gx = g.x + (g.vx || 0) + s.dx, gy = g.y + (g.vy || 0) + s.dy;
   var a = -(s.rot + (g.r90 ? 90 : 0)) * D, cs = Math.cos(a), sn = Math.sin(a);
@@ -159,9 +152,6 @@ function glyphClip(points, g, s) {
   });
 }
 
-/* The deformer expression is data, not arbitrary assembly-supplied JavaScript. Its globals (`n0`, `def`)
- * follow the documented JavaScript Deformer module. The documented layer type is the default; a different
- * verified type can be supplied through hostProfile. Actual host/render verification is still pending. */
 function clipDeformer(graph, target, frames, difference, label, options) {
   var profile = options && options.hostProfile && options.hostProfile.javaScriptDeformer ||
     { layerType: 'javaScriptDeformer' };
@@ -189,7 +179,6 @@ function clipDeformer(graph, target, frames, difference, label, options) {
   return id;
 }
 
-/* Gaussian blur stays semantic until emit. emit() resolves it only from an explicit host profile. */
 var originalEmit = G.Graph.prototype.emit;
 G.Graph.prototype.emit = function (options) {
   options = options || {};
@@ -225,16 +214,73 @@ G.Graph.prototype.emit = function (options) {
   } finally {
     saved.forEach(function (s) { s.node.type = s.type; s.node.attrs = s.attrs; s.node.keys = s.keys; });
     edgeSaved.forEach(function (s) { s.edge.input = s.input; });
-    /* emit() mutates only its temporary view: dropped blur nodes stay in the editable graph so the
-       report and a later host-profile retry still see them. */
     graph.layers = layersBefore; graph.edges = edgesBefore;
   }
 };
 
-/* Extend the glyph builder with the channels the old C.text discarded. Nothing changes unless a recipe
- * actually returns clipPolygon, blur, ch or color, or marks the node as a comet. */
+/* Compress uniform/staggered horizontal lyrics into 1 textShape + 1 Sub-Mesh + 1 Stagger. */
+function tryCompactText(graph, cut, node, parent, options, sampler) {
+  var hp = options && options.hostProfile || {};
+  if (hp.subMesh === false) return null;
+  if (node.vertical || node.glyphs || Math.abs(node.track || 0) > EPS ||
+      (node._jzPost && node._jzPost.length) || (node._jzTwins && node._jzTwins.length)) return null;
+  var gs = C.glyphs(node, C.font(node, options));
+  var start = Math.max(cut.start, cut.origin + (node.delayFrames || 0)), end = cut.end;
+  if (start >= end || gs.length < 2 || end - start > 1200) return null;
+  var rows = [];
+  for (var gi = 0; gi < gs.length; gi++) {
+    var row = [];
+    for (var f = start; f < end; f++) {
+      var s = state();
+      sampler(s, gs[gi], gs, f);
+      if (s.clipPolygon || (s.blur || 0) > EPS || s.ch != null || s.color) return null;
+      row.push(s);
+    }
+    rows.push(row);
+  }
+  var fields = ['dx', 'dy', 'rot', 'sx', 'sy', 'a'];
+  function same(a, b) { return fields.every(function (k) { return Math.abs(a[k] - b[k]) < 1e-6; }); }
+  function matches(d) {
+    var base = rows[d < 0 ? rows.length - 1 : 0];
+    return rows.every(function (r, idx) {
+      var shift = Math.abs(d) * (d < 0 ? rows.length - 1 - idx : idx);
+      return r.every(function (v, fi) { return same(v, base[Math.max(0, fi - shift)]); });
+    });
+  }
+  var delay = 0;
+  while (!matches(delay)) {
+    delay = delay <= 0 ? 1 - delay : -delay;
+    if (Math.abs(delay) > Math.min(24, end - start - 1)) return null;
+  }
+  var base = rows[delay < 0 ? rows.length - 1 : 0];
+  return C.textSubMesh(graph, cut, node, parent, options, base, delay);
+}
+
+/* Native Cavalry Duplicator + Stagger (shapeTimeOffset & shapeOpacity) for Comet trails. */
+function buildCometDuplicator(graph, cut, node, ids, options) {
+  var hp = options && options.hostProfile || {};
+  if (!node._jzComet || !ids.length || hp.duplicator === false) return false;
+  var placeId = graph.byId[ids[0]] && graph.byId[ids[0]].parent;
+  var place = placeId && graph.byId[placeId];
+  if (!place || !ids.every(function (id) { return graph.byId[id].parent === place.id; })) return false;
+  var attrs = Object.assign({}, place.attrs, { 'generator.count': 8, 'generator.size': 0 });
+  var dup = C.duplicator(graph, place, place.name + ' / Comet trail', place.parent, place.id, 'linearDistribution', attrs);
+  var step = -(cut.inFrames * 0.6 / 8);
+  C.stagger(graph, place, node.id + ' / Trail delay', dup, step * 8, step, dup, 'shapeTimeOffset');
+  C.stagger(graph, place, node.id + ' / Trail opacity', dup, Math.pow(0.66, 8) * 100, 66, dup, 'shapeOpacity');
+  var trailEnd = Math.min(place.end, cut.origin + (node.delayFrames || 0) + cut.inFrames);
+  if (trailEnd < place.end) graph.key(dup, 'alpha', Math.max(place.start, trailEnd), 0, 2);
+  if (trailEnd > place.start) graph.key(dup, 'alpha', place.start, 1, 2);
+  return true;
+}
+
 var originalText = C.text;
 C.text = function (graph, cut, node, parent, options, sampler) {
+  var compact = tryCompactText(graph, cut, node, parent, options, sampler);
+  if (compact) {
+    buildCometDuplicator(graph, cut, node, compact, options);
+    return compact;
+  }
   var records = Object.create(null);
   var ids = originalText(graph, cut, node, parent, options, function (s, g, gs, frame) {
     sampler(s, g, gs, frame);
@@ -242,6 +288,7 @@ C.text = function (graph, cut, node, parent, options, sampler) {
     records[g.i].frames[frame] = copy(s);
   });
 
+  var cometBuilt = buildCometDuplicator(graph, cut, node, ids, options);
   Object.keys(records).map(Number).sort(function (a, b) { return a - b; }).forEach(function (index, outputIndex) {
     var id = ids[outputIndex];
     if (!id) return;
@@ -263,7 +310,7 @@ C.text = function (graph, cut, node, parent, options, sampler) {
       for (var bf = n.start; bf < n.end; bf++) graph.key(filter, 'radius', bf, blur[bf - n.start], 1);
       graph.connect(filter, 'id', id, '$gaussianBlur');
     }
-    if (node._jzComet) {
+    if (node._jzComet && !cometBuilt) {
       for (var tail = 8; tail >= 1; tail--) {
         var clone = cloneLayer(graph, id, 'Comet trail ' + tail);
         clone.keys = {};

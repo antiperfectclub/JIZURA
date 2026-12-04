@@ -1,7 +1,6 @@
 /*
- * Native editable decoration geometry.
- * xlLadder and tyGlyphBody are explicit native reconstructions,
- * not aliases to ruler/boxed. Visual conformance remains pending.
+ * Native editable decoration geometry using Cavalry Duplicator + Stagger where patterns repeat.
+ * xlLadder and tyGlyphBody replace per-rung / per-rule loops with linearDistribution Duplicators.
  */
 (function (N, C, G, R, V) {
 'use strict';
@@ -14,6 +13,8 @@ function register(key, build, differences) {
     differences: differences || []
   });
 }
+
+function useDup(c) { return !(c.options && c.options.hostProfile && c.options.hostProfile.duplicator === false); }
 
 function alpha(c, frame, delay) {
   var t = (frame - c.cut.origin) / c.comp.fps;
@@ -48,7 +49,6 @@ function label(c, key, text, x, y, size, role, color, delay) {
   });
 }
 
-/* Supported alphabet and null-on-unknown behaviour match src/01_util.js J.romaji. */
 var base = Object.create(null);
 var kana = (
   'あいうえお かきくけこ さしすせそ たちつてと ' +
@@ -110,8 +110,7 @@ register('romajiLine', function (c) {
     c.sc.sub, Math.max(1, size * 0.06), 0.1);
   return { rule: rule, text: text };
 }, ['Kana conversion follows src/01_util.js.',
-  'Kanji requires an explicit reading; unsupported text is not silently replaced.',
-  'Annotation placement is a native reconstruction; visual conformance is pending.']);
+  'Kanji requires an explicit reading; unsupported text is not silently replaced.']);
 
 register('xlLadder', function (c) {
   var P = c.preset.params || {}, b = V.rest(c);
@@ -125,7 +124,6 @@ register('xlLadder', function (c) {
   var cross0 = vertical ? b.x0 : b.y0;
   var cross1 = vertical ? b.x1 : b.y1;
 
-  /* Explicit native layout margin; not an undocumented host attribute. */
   var margin = P.margin == null ? Math.min(W, H) * 0.025 : P.margin;
   N.finite(margin, 'ladder margin');
 
@@ -181,18 +179,37 @@ register('xlLadder', function (c) {
     });
   });
 
-  for (var i = 0; i <= n; i++) {
-    (function (index) {
-      var at = start + direction * pitch * index;
-      var pts = [axis(at, cross - half), axis(at, cross + half)].map(local);
-      var id = V.line(c, 'Ladder rung ' + index, pts, c.sc.fg, Math.max(0.5, 1.6 * u), 0.8);
-      V.animate(c, id, function (env, frame) {
-        var q = phase(frame);
-        var first = Math.ceil((1 - q.o) * n - 1e-6);
-        var last = Math.floor(q.e * n + 1e-6);
-        return { alpha: index >= first && index <= last ? q.o * 0.8 : 0 };
-      });
-    })(i);
+  if (useDup(c)) {
+    /* 1 rung source + 1 linearDistribution Duplicator + 1 Stagger replaces up to 111 rung layers. */
+    var rungPts = [axis(0, -half), axis(0, half)];
+    var rungSrc = V.line(c, 'Ladder rung source', rungPts, c.sc.fg, Math.max(0.5, 1.6 * u), 0.8);
+    V.animate(c, rungSrc, function (env, frame) {
+      var q = phase(frame);
+      return { alpha: q.e > 0.01 ? q.o * 0.8 : 0 };
+    });
+    var mid = local(axis((a0 + a1) / 2, cross));
+    var rungDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Ladder rungs', c.parent, rungSrc, 'linearDistribution', {
+      'generator.count': n + 1,
+      'generator.size': (a1 - a0) * direction,
+      'generator.direction': vertical ? 1 : 0,
+      position: [mid[0], -mid[1]]
+    });
+    var staggerSpan = -Math.round(0.6 * c.comp.fps);
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Ladder rung reveal', rungDup, staggerSpan, 0, rungDup, 'shapeTimeOffset');
+  } else {
+    for (var i = 0; i <= n; i++) {
+      (function (index) {
+        var at = start + direction * pitch * index;
+        var pts = [axis(at, cross - half), axis(at, cross + half)].map(local);
+        var id = V.line(c, 'Ladder rung ' + index, pts, c.sc.fg, Math.max(0.5, 1.6 * u), 0.8);
+        V.animate(c, id, function (env, frame) {
+          var q = phase(frame);
+          var first = Math.ceil((1 - q.o) * n - 1e-6);
+          var last = Math.floor(q.e * n + 1e-6);
+          return { alpha: index >= first && index <= last ? q.o * 0.8 : 0 };
+        });
+      })(i);
+    }
   }
 
   for (var tail = 2; tail >= 0; tail--) {
@@ -211,11 +228,7 @@ register('xlLadder', function (c) {
   }
   return { rungs: n + 1, litRungs: 3 };
 }, [
-  'Source: jizura_core.jsx axl_reg(xlLadder).',
-  'Rung cadence, reveal interval and three lit rungs follow the source.',
-  'AE side-band helper is expressed as explicit native geometry.',
-  'Native margin is params.margin or 2.5% of the shorter composition edge.',
-  'Actual host/render conformance remains pending.'
+  'Rungs use 1 linearDistribution Duplicator + shapeTimeOffset Stagger instead of per-rung layers.'
 ]);
 
 register('tyGlyphBody', function (c) {
@@ -224,7 +237,6 @@ register('tyGlyphBody', function (c) {
   var k = Math.min(W, H) / 1080;
   var bw = b.x1 - b.x0, bh = b.y1 - b.y0;
 
-  /* The source intentionally does not draw this design around vertical copy. */
   if (bh > bw * 1.3) {
     return { intentionalSkip: true, reason: 'Source suppresses vertical glyph-body rules' };
   }
@@ -254,15 +266,35 @@ register('tyGlyphBody', function (c) {
       };
     });
     created++;
+    return id;
   }
 
-  for (var i = 0; i <= n; i++) {
-    var x = R.mix(b.x0, b.x1, i / n);
+  if (useDup(c)) {
+    var cx = (b.x0 + b.x1) / 2 - W / 2;
+    var spanFrames = -Math.round(n * 0.015 * c.comp.fps);
     if (b.y0 - gap > margin) {
-      rule('Glyph body upper division ' + i, [x, b.y0 - gap], [x, margin], i * 0.015, 0.7);
+      var upSrc = rule('Glyph body upper source', [W / 2, H / 2], [W / 2, H / 2 + (margin - (b.y0 - gap))], 0, 0.7);
+      var upDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Glyph body upper divisions', c.parent, upSrc, 'linearDistribution', {
+        'generator.count': n + 1, 'generator.size': bw, 'generator.direction': 0, position: [cx, H / 2 - (b.y0 - gap)]
+      });
+      C.stagger(c.graph, c.cut, c.cut.id + ' / Glyph body upper stagger', upDup, spanFrames, 0, upDup, 'shapeTimeOffset');
     }
     if (b.y1 + gap < H - margin) {
-      rule('Glyph body lower division ' + i, [x, b.y1 + gap], [x, H - margin], i * 0.015, 0.7);
+      var loSrc = rule('Glyph body lower source', [W / 2, H / 2], [W / 2, H / 2 + (H - margin - (b.y1 + gap))], 0, 0.7);
+      var loDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Glyph body lower divisions', c.parent, loSrc, 'linearDistribution', {
+        'generator.count': n + 1, 'generator.size': bw, 'generator.direction': 0, position: [cx, H / 2 - (b.y1 + gap)]
+      });
+      C.stagger(c.graph, c.cut, c.cut.id + ' / Glyph body lower stagger', loDup, spanFrames, 0, loDup, 'shapeTimeOffset');
+    }
+  } else {
+    for (var i = 0; i <= n; i++) {
+      var x = R.mix(b.x0, b.x1, i / n);
+      if (b.y0 - gap > margin) {
+        rule('Glyph body upper division ' + i, [x, b.y0 - gap], [x, margin], i * 0.015, 0.7);
+      }
+      if (b.y1 + gap < H - margin) {
+        rule('Glyph body lower division ' + i, [x, b.y1 + gap], [x, H - margin], i * 0.015, 0.7);
+      }
     }
   }
 
@@ -282,11 +314,7 @@ register('tyGlyphBody', function (c) {
   }
   return { rules: created, divisions: n };
 }, [
-  'Source: jizura_core.jsx decor:tyGlyphBody.',
-  'Draws outside text divisions, not per-glyph boxes.',
-  'Vertical suppression follows the source.',
-  'Native margin is params.margin or 3% of the shorter composition edge.',
-  'Actual host/render conformance remains pending.'
+  'Upper and lower divisions use linearDistribution Duplicator + shapeTimeOffset Stagger.'
 ]);
 
 JZPresets.romaji = romaji;
