@@ -454,10 +454,20 @@ C.assemble = function ({ plan, project = {}, range = null, strict = false }) {
 const safeName = (filename, assembly) =>
   (String(filename || (assembly && assembly.title) || 'JIZURA').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_') || 'JIZURA');
 
+/* Cavalry's api.readFromFile() has been observed to replace non-ASCII text with "?" on some host
+   encodings. JSON only needs ASCII, so every code unit above 0x7E is written as a \\uXXXX escape.
+   Surrogate pairs (emoji) are escaped one code unit at a time, which is valid JSON and round-trips. */
+function asciiJson(value) {
+  return JSON.stringify(value).replace(/[\u007f-\uffff]/g, function (ch) {
+    return '\\u' + ('0000' + ch.charCodeAt(0).toString(16)).slice(-4);
+  });
+}
+C.asciiJson = asciiJson;
+
 /* Data first: the JSON is what the installed panel reads, and what a later runtime can grow into. */
 C.downloadJson = function (assembly, filename) {
   return J.saveFile(safeName(filename, assembly) + '.jizura.cavalry.json',
-    new Blob([JSON.stringify(assembly)], { type: 'application/json;charset=utf-8' }));
+    new Blob([asciiJson(assembly)], { type: 'application/json;charset=utf-8' }));
 };
 
 /* One-time install: Help > Show Scripts Folder, save as JIZURA_Cavalry.js, then Window > Scripts > JIZURA CV.
