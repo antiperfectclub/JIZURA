@@ -489,6 +489,18 @@ function cloneCutSubtree(graph, ctx, label, start, end, extraLayerIds) {
   if (extraLayerIds) extraLayerIds.push(rigId);
   var map = Object.create(null);
   var clonedPaintables = [];
+  function trimKeys(src, dst, s, e) {
+    Object.keys(src.keys).forEach(function (attr) {
+      var trk = src.keys[attr], outT = {}, held = null;
+      var fkList = Object.keys(trk).map(Number).sort(function (a, b) { return a - b; });
+      fkList.forEach(function (f) {
+        if (f <= s) held = trk[f];
+        if (f >= s && f < e) outT[f] = V.copy(trk[f]);
+      });
+      if (!Object.prototype.hasOwnProperty.call(outT, s) && held != null) outT[s] = V.copy(held);
+      if (Object.keys(outT).length) dst.keys[attr] = outT;
+    });
+  }
   ctx.layerIds.forEach(function (srcId) {
     var src = graph.byId[srcId];
     if (!src) return;
@@ -503,19 +515,38 @@ function cloneCutSubtree(graph, ctx, label, start, end, extraLayerIds) {
     var nid = graph.add(src.type, src.name + ' / ' + label, parentId, s, e,
       V.copy(src.attrs), src.commands ? V.copy(src.commands) : null);
     var dst = graph.byId[nid];
-    Object.keys(src.keys).forEach(function (attr) {
-      var trk = src.keys[attr], outT = {}, held = null;
-      var fkList = Object.keys(trk).map(Number).sort(function (a, b) { return a - b; });
-      fkList.forEach(function (f) {
-        if (f <= s) held = trk[f];
-        if (f >= s && f < e) outT[f] = V.copy(trk[f]);
-      });
-      if (!Object.prototype.hasOwnProperty.call(outT, s) && held != null) outT[s] = V.copy(held);
-      if (Object.keys(outT).length) dst.keys[attr] = outT;
-    });
+    trimKeys(src, dst, s, e);
+    if (src.generator) graph.setGenerator(nid, src.generator);
     map[srcId] = nid;
     if (extraLayerIds) extraLayerIds.push(nid);
     if (src.type === 'path' || src.type === 'textShape') clonedPaintables.push(nid);
+  });
+  /* Behavior/deformer children (Sub-Mesh, Stagger, clip deformers, Duplicator
+     generators) belong to the copied shapes, not to the new cut rig. Clone them
+     after their parents and remap the internal connections. */
+  var originals = graph.layers.slice(), queue = Object.keys(map);
+  while (queue.length) {
+    var pid = queue.shift();
+    originals.forEach(function (src) {
+      if (map[src.id] || src.parent !== pid) return;
+      if (src.type === 'null' || src.type === 'path' || src.type === 'textShape') return;
+      var s = Math.max(start, src.start);
+      var e = src.end === ctx.cut.end ? end : Math.min(end, src.end);
+      if (e <= s) return;
+      var nid = graph.add(src.type, src.name + ' / ' + label, map[pid], s, e,
+        V.copy(src.attrs), src.commands ? V.copy(src.commands) : null);
+      var dst = graph.byId[nid];
+      trimKeys(src, dst, s, e);
+      if (src.generator) graph.setGenerator(nid, src.generator);
+      map[src.id] = nid;
+      if (extraLayerIds) extraLayerIds.push(nid);
+      queue.push(src.id);
+    });
+  }
+  graph.edges.slice().forEach(function (edge) {
+    if (map[edge.from] && map[edge.to]) {
+      graph.edges.push({ from: map[edge.from], output: edge.output, to: map[edge.to], input: edge.input });
+    }
   });
   return { rigId: rigId, paintables: clonedPaintables };
 }
