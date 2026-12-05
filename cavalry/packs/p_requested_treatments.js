@@ -1,7 +1,13 @@
 /* Requested treatments. Each works on real editable glyph copies; none is mapped to a box or underline.
  * Source: jizura_core.jsx / treat (read-only). */
-(function (N, R, V) {
+(function (N, R, V, C) {
 'use strict';
+
+/* Clone the textShape together with its Sub-Mesh/deformer children so treatment
+   copies keep the original line motion instead of freezing into bare text. */
+function cloneText(c, n, label) {
+  return c.graph.byId[C.cloneSubtree(c.graph, n.id, label, n.parent).root];
+}
 
 function register(key, build, differences) {
   N.register('treat', key, { source: 'jizura_core.jsx / treat:' + key, scope: 'glyph', build: build, differences: differences || [] });
@@ -45,8 +51,8 @@ register('inline', function (c) {
   var a = V.param(c, 'a', 0.019), b = V.param(c, 'b', 0.018), accent = V.param(c, 'c', false);
   eachText(c, function (n) {
     var col = n.attrs['material.materialColor'], size = n.attrs.fontSize;
-    var cut = V.cloneLayer(c.graph, n.id, 'Inline cut');
-    var rim = V.cloneLayer(c.graph, n.id, 'Inline rim');
+    var cut = cloneText(c, n, 'Inline cut');
+    var rim = cloneText(c, n, 'Inline rim');
     stroke(cut, accent ? c.sc.accent : c.sc.bg, size * (a + b) * 2);
     stroke(rim, col, size * a * 2);
   });
@@ -57,7 +63,7 @@ register('outlineOffset', function (c) {
   if (!Array.isArray(direction) || direction.length !== 2) throw new Error('outlineOffset.dir must be [x,y]');
   eachText(c, function (n) {
     var col = n.attrs['material.materialColor'], size = n.attrs.fontSize;
-    var fill = V.cloneLayer(c.graph, n.id, 'Offset fill');
+    var fill = cloneText(c, n, 'Offset fill');
     fill.attrs.fill = true;
     fill.attrs.stroke = false;
     fill.attrs['material.materialColor'] = c.sc.accent;
@@ -72,7 +78,7 @@ register('xoDoublePrint', function (c) {
   var opacity = V.param(c, 'a', 0.39), up = V.param(c, 'up', false);
   eachText(c, function (n) {
     var size = n.attrs.fontSize;
-    var second = V.cloneLayer(c.graph, n.id, 'Second impression');
+    var second = cloneText(c, n, 'Second impression');
     var dx = size * distance, dy = dx * (up ? -0.45 : 0.45);
     offset(second, dx, dy);
     V.changeTrack(second, 'rotation', function (v) { return (v || 0) - rotation; });
@@ -81,4 +87,4 @@ register('xoDoublePrint', function (c) {
   });
 }, ['The secondary impression follows glyph tracks.',
   'The source\'s whole-item print pivot is represented per glyph here; whole-line pivot fidelity still needs comparison.']);
-})(JZNative, JZRecipeTools, JZRecipeComponents);
+})(JZNative, JZRecipeTools, JZRecipeComponents, JZComponents);
