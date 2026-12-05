@@ -13,6 +13,10 @@ function reg(key, build) {
   });
 }
 
+function useDup(c) {
+  return !(c.options && c.options.hostProfile && c.options.hostProfile.duplicator === false);
+}
+
 function acc(c) { return H.accCol(c.sc, c.sc.bg, false); }
 function acc2(c) { return H.accCol(c.sc, c.sc.bg, true); }
 function sub(c) { return H.subCol(c.sc, c.sc.bg); }
@@ -540,19 +544,46 @@ reg('xnLevelMeter', function (c) {
   var P = c.preset.params || {}, sc = c.sc, u = H.decU(c), bb = H.decBB(c), s = H.p(P, 'seed', c.cut.seed || 17);
   var fs = FS(c) * 0.8, N = 14, sw = 12 * u, sg = 4 * u, shh = 12 * u, rg = 8 * u, lab = fs * 1.4;
   var w = lab + N * (sw + sg), h = shh * 2 + rg + fs * 1.6, sp = spot(c, bb, w, h, P, 22 * u), A = sp.ok ? 1 : 0.3, ac = acc(c), x0 = sp.x + lab;
+  var hotFrom = Math.floor(N * 0.75), span = Math.max(1, Math.round(c.comp.fps * 1.1));
   for (var ch = 0; ch < 2; ch++) {
     var y = sp.y + ch * (shh + rg);
     H.addText(c, 'xnMeter ch ' + ch, ch ? 'R' : 'L', sp.x, y + shh / 2, fs, { role: 'mono', align: 'left', color: sc.fg });
-    for (var i = 0; i < N; i++) {
-      (function (chIdx, segIdx, yPos) {
-        var hotc = segIdx >= N * 0.75;
-        var bid = H.rect(c, 'xnMeter seg ' + chIdx + '_' + segIdx, x0 + segIdx * (sw + sg), yPos, sw, shh, { fill: hotc ? ac : sc.fg, alpha: A });
-        C.sample(c.graph, bid, c.cut.start, c.cut.end, function (f0) {
-          var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
-          var lvl = cl((0.52 + 0.36 * R.noise1(q.ltb * 3.1 + chIdx * 7.3, s + chIdx) + 0.1 * Math.sin(q.ltb * 9 + chIdx)) * ein(q.t, 0.45));
-          return { alpha: A * q.o * (segIdx < Math.round(lvl * N) ? 1 : 0.2) };
+    if (useDup(c)) {
+      /* 1 cell source per colour band + linearDistribution Duplicator + shapeTimeOffset
+         Stagger replace the 14 sampled cells of each channel. The wave is continuous
+         instead of the old per-cell binary lit threshold. */
+      [0, 1].forEach(function (hot) {
+        var from = hot ? hotFrom : 0, cnt = hot ? N - hotFrom : hotFrom;
+        if (cnt <= 0) return;
+        var src = C.shape(c.graph, c.cut, c.cut.id + ' / xnMeter ' + ch + (hot ? ' hot' : '') + ' source', c.parent,
+          G.rect(-sw / 2, -shh / 2, sw, shh), { fill: hot ? ac : sc.fg, alpha: 1 });
+        c.graph.byId[src].attrs.hidden = true;
+        V.animate(c, src, function (e, f) {
+          var q = phaseOf(c, f); if (!q.ok) return { alpha: 0 };
+          var lvl = cl(0.52 + 0.36 * R.noise1(q.ltb * 3.1 + ch * 7.3, s + ch) + 0.1 * Math.sin(q.ltb * 9 + ch));
+          return { alpha: A * q.o * ein(q.t, 0.45) * (0.2 + 0.8 * lvl) };
         });
-      })(ch, i, y);
+        var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xnMeter ' + ch + (hot ? ' hot' : '') + ' cells', c.parent, src,
+          'linearDistribution', {
+            'generator.count': cnt,
+            'generator.size': (cnt - 1) * (sw + sg),
+            'generator.direction': 0,
+            position: H.toScene(c, x0 + (from + (cnt - 1) / 2) * (sw + sg) + sw / 2, y + shh / 2)
+          });
+        C.stagger(c.graph, c.cut, c.cut.id + ' / xnMeter ' + ch + (hot ? ' hot' : '') + ' phase', dup, 0, span, dup, 'shapeTimeOffset');
+      });
+    } else {
+      for (var i = 0; i < N; i++) {
+        (function (chIdx, segIdx, yPos) {
+          var hotc = segIdx >= N * 0.75;
+          var bid = H.rect(c, 'xnMeter seg ' + chIdx + '_' + segIdx, x0 + segIdx * (sw + sg), yPos, sw, shh, { fill: hotc ? ac : sc.fg, alpha: A });
+          C.sample(c.graph, bid, c.cut.start, c.cut.end, function (f0) {
+            var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
+            var lvl = cl((0.52 + 0.36 * R.noise1(q.ltb * 3.1 + chIdx * 7.3, s + chIdx) + 0.1 * Math.sin(q.ltb * 9 + chIdx)) * ein(q.t, 0.45));
+            return { alpha: A * q.o * (segIdx < Math.round(lvl * N) ? 1 : 0.2) };
+          });
+        })(ch, i, y);
+      }
     }
   }
   if (!noNo(c)) {
@@ -563,7 +594,7 @@ reg('xnLevelMeter', function (c) {
     });
   }
   return { segments: N * 2 };
-});
+}, ['Level meter cells use linearDistribution Duplicators with a shapeTimeOffset Stagger; the per-cell binary threshold becomes a continuous travelling level.']);
 
 /* 18. xnTimeline */
 reg('xnTimeline', function (c) {
