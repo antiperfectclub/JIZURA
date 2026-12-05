@@ -17,6 +17,10 @@ function wrap(v, m) {
   return ((v % m) + m) % m;
 }
 
+function useDup(c) {
+  return !(c.options && c.options.hostProfile && c.options.hostProfile.duplicator === false);
+}
+
 function pad2(n) {
   n = ((n | 0) % 100 + 100) % 100;
   return (n < 10 ? '0' : '') + n;
@@ -537,29 +541,63 @@ register('tzBgColumns', 'src/11p_x2_typoA.js', function (c) {
   var clk = H.bgClock(c, 'tzBgColumns'), n = Hh > W ? Math.max(3, Math.round(H.p(P, 'cols', 6) / 2)) : Math.max(3, Math.round(H.p(P, 'cols', 6)));
   var k = H.p(P, 'k', 0.042), step = H.p(P, 'step', 2.2), mx = W * 0.05, gut = M * 0.016;
   var cw = (W - mx * 2 - (n - 1) * gut) / n, y0 = Hh * 0.045, y1 = Hh * 0.955, fs = Math.max(9, M * 0.011), lw = Math.max(1, M * 0.001);
-  for (var i = 0; i < n; i++) {
-    (function (ci) {
-      var x = mx + ci * (cw + gut), evenFill = (P.fill !== false && ci % 2 === 0) ? k * 0.55 : 0;
-      var colBox = H.rect(c, 'Column fill ' + ci, x, y0, cw, y1 - y0, { fill: c.sc.fg, alpha: Math.max(0.01, k * 0.9) });
-      V.animate(c, colBox, function (e, f) {
-        var tt = clk.absTime(f) / step, act = Math.floor(tt) % n, pulse = Math.sin(Math.PI * (tt % 1));
-        var q = clk.enter(f, 0.9), a = (evenFill + (ci === act ? k * 0.9 * pulse : 0)) * q;
-        return { 'scale.y': Math.max(0.01, q), alpha: a };
+  var boxH = y1 - y0;
+  if (useDup(c)) {
+    /* 1 box source + 1 edge source + linearDistribution Duplicators + shapeTimeOffset
+       Stagger replace the per-column box/edge layers. */
+    var stepPx = cw + gut, span = step * c.comp.fps * (n - 1) / n;
+    var place = [mx - W / 2 + (n - 1) * stepPx / 2, Hh / 2 - y1];
+    var boxSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Column box source', c.parent,
+      G.rect(0, 0, cw, boxH), { fill: c.sc.fg, alpha: k });
+    c.graph.byId[boxSrc].attrs.hidden = true;
+    V.animate(c, boxSrc, function (e, f) {
+      var tt = clk.absTime(f) / step, pulse = Math.sin(Math.PI * (tt % 1)), q = clk.enter(f, 0.9);
+      return { 'scale.y': Math.max(0.01, q), alpha: Math.max(0.01, (k * 0.28 + k * 0.9 * pulse) * q) };
+    });
+    var boxDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Column boxes', c.parent, boxSrc,
+      'linearDistribution', {
+        'generator.count': n, 'generator.size': (n - 1) * stepPx, 'generator.direction': 0, position: place
       });
-      var edgeL = H.line(c, 'Column L ' + ci, [[x, y0], [x, y1]], c.sc.fg, lw, k * 2.2);
-      var edgeR = H.line(c, 'Column R ' + ci, [[x + cw, y0], [x + cw, y1]], c.sc.fg, lw, k * 2.2);
-      [edgeL, edgeR].forEach(function (id) { V.animate(c, id, function (e, f) { return { alpha: k * 2.2 * clk.enter(f, 0.9) }; }); });
-      if (P.nums !== false) {
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Column pulse', boxDup, 0, span, boxDup, 'shapeTimeOffset');
+    var edgeSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Column edge source', c.parent,
+      [['M', 0, 0], ['L', 0, boxH], ['M', cw, 0], ['L', cw, boxH]],
+      { stroke: c.sc.fg, width: lw, alpha: k * 2.2 });
+    c.graph.byId[edgeSrc].attrs.hidden = true;
+    V.animate(c, edgeSrc, function (e, f) { return { alpha: k * 2.2 * clk.enter(f, 0.9) }; });
+    C.duplicator(c.graph, c.cut, c.cut.id + ' / Column edges', c.parent, edgeSrc,
+      'linearDistribution', {
+        'generator.count': n, 'generator.size': (n - 1) * stepPx, 'generator.direction': 0, position: place
+      });
+  } else {
+    for (var i = 0; i < n; i++) {
+      (function (ci) {
+        var x = mx + ci * (cw + gut), evenFill = (P.fill !== false && ci % 2 === 0) ? k * 0.55 : 0;
+        var colBox = H.rect(c, 'Column fill ' + ci, x, y0, cw, y1 - y0, { fill: c.sc.fg, alpha: Math.max(0.01, k * 0.9) });
+        V.animate(c, colBox, function (e, f) {
+          var tt = clk.absTime(f) / step, act = Math.floor(tt) % n, pulse = Math.sin(Math.PI * (tt % 1));
+          var q = clk.enter(f, 0.9), a = (evenFill + (ci === act ? k * 0.9 * pulse : 0)) * q;
+          return { 'scale.y': Math.max(0.01, q), alpha: a };
+        });
+        var edgeL = H.line(c, 'Column L ' + ci, [[x, y0], [x, y1]], c.sc.fg, lw, k * 2.2);
+        var edgeR = H.line(c, 'Column R ' + ci, [[x + cw, y0], [x + cw, y1]], c.sc.fg, lw, k * 2.2);
+        [edgeL, edgeR].forEach(function (id) { V.animate(c, id, function (e, f) { return { alpha: k * 2.2 * clk.enter(f, 0.9) }; }); });
+      })(i);
+    }
+  }
+  if (P.nums !== false) {
+    for (var ni = 0; ni < n; ni++) {
+      (function (ci) {
+        var x = mx + ci * (cw + gut);
         H.addText(c, 'Col num ' + ci, pad2(ci + 1), x + fs * 0.4, y0 + fs * 1.1, fs,
           { role: 'mono', align: 'left', color: c.sc.fg, alpha: k * 4 },
           function (e, f) { return { alpha: k * 4 * clk.enter(f, 0.9) }; });
-      }
-    })(i);
+      })(ni);
+    }
   }
   var rTop = H.line(c, 'Col rule top', [[0, y0], [W, y0]], c.sc.accent, lw, k * 2.6);
   var rBot = H.line(c, 'Col rule bot', [[0, y1], [W, y1]], c.sc.accent, lw, k * 2.6);
   [rTop, rBot].forEach(function (id) { V.animate(c, id, function (e, f) { return { alpha: k * 2.6 * clk.enter(f, 0.9) }; }); });
-});
+}, ['Column boxes and edges use linearDistribution Duplicators with a shapeTimeOffset Stagger; the pulse travels instead of alternating static even columns.']);
 
 /* 16. tzBgBigDigits */
 register('tzBgBigDigits', 'src/11p_x2_typoA.js', function (c) {
