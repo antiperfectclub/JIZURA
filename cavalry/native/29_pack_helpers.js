@@ -737,36 +737,42 @@ function stepText(c, name, x, y, size, opts, textAtFrame, maxSlices) {
   var range = opts.range || c.cut;
   var s0 = Math.max(0, range.start), e0 = Math.min(c.comp.frameCount, range.end);
   if (e0 <= s0) return [];
-  var runs = [], cur = null;
+  var lim = Math.max(1, maxSlices || 12);
+  var firstF = -1, first = '';
   for (var f = s0; f < e0; f++) {
-    var str = String(textAtFrame(R.env(c, f), f) || '');
+    var s = String(textAtFrame(R.env(c, f), f) || '');
+    if (s) { firstF = f; first = s; break; }
+  }
+  if (firstF < 0) return [];
+  var runs = [], cur = null;
+  for (var f2 = firstF; f2 < e0; f2++) {
+    var str = String(textAtFrame(R.env(c, f2), f2) || '');
     if (!cur || cur.text !== str) {
-      cur = { text: str, start: f, end: f + 1 };
+      cur = { text: str, start: f2 };
       runs.push(cur);
-    } else {
-      cur.end = f + 1;
     }
   }
-  var lim = maxSlices || 12;
+  var steps = runs;
   if (runs.length > lim) {
-    var merged = [], step = Math.ceil((e0 - s0) / lim);
-    for (var sf = s0; sf < e0; sf += step) {
-      var ef = Math.min(e0, sf + step);
+    steps = [];
+    var span = Math.ceil((e0 - firstF) / lim);
+    for (var sf = firstF; sf < e0; sf += span) {
+      var ef = Math.min(e0, sf + span);
       var mid = Math.floor((sf + ef - 1) / 2);
-      var sMid = String(textAtFrame(R.env(c, mid), mid) || '');
-      merged.push({ text: sMid, start: sf, end: ef });
+      steps.push({ text: String(textAtFrame(R.env(c, mid), mid) || ''), start: sf });
     }
-    runs = merged;
   }
-  var ids = [];
-  for (var i = 0; i < runs.length; i++) {
-    var rn = runs[i];
-    if (!rn.text) continue;
-    var subOpts = Object.assign({}, opts, { range: { start: rn.start, end: rn.end } });
-    var id = addText(c, name + (runs.length > 1 ? ' #' + i : ''), rn.text, x, y, size, subOpts, opts.animFn);
-    if (id) ids.push(id);
+  /* One textShape replaces the former one-layer-per-run stack: text changes become
+     stepped keys on a single timeline instead of separate clips. */
+  var subOpts = Object.assign({}, opts, { range: { start: firstF, end: e0 } });
+  var id = addText(c, name, first, x, y, size, subOpts, opts.animFn);
+  if (!id) return [];
+  for (var i = 1; i < steps.length; i++) {
+    var st = steps[i];
+    if (st.start <= firstF || st.text === steps[i - 1].text) continue;
+    c.graph.key(id, 'text', st.start, st.text, 2);
   }
-  return ids;
+  return [id];
 }
 
 function sampleShape(c, name, cmdsFn, paint, alphaFn, parent) {
