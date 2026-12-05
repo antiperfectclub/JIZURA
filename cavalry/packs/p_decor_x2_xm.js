@@ -29,6 +29,9 @@ function dimC(c) {
 function lnC(c) { return H.mixHex(c.sc.bg, c.sc.fg, 0.36); }
 function ein(t, d, delay, ease) { return (ease || E.outExpo)(cl((t - (delay || 0)) / (d || 0.4))); }
 function mod(a, n) { return ((a % n) + n) % n; }
+function useDup(c) {
+  return !(c.options && c.options.hostProfile && c.options.hostProfile.duplicator === false);
+}
 function tri(x) { return 1 - Math.abs(2 * mod(x, 1) - 1); }
 function spFactor(c) { return 0.45 + 0.8 * H.motionAmt(c); }
 function phaseOf(c, f, isFront) {
@@ -627,6 +630,46 @@ reg('xmBeatSteps', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, sc = c.sc, u = H.decU(c), bb = H.decBB(c), m = H.decMG(c);
   var K = 8, s2 = (P.big ? 40 : 30) * u, g = s2 * 0.55, wid = K * s2 + (K - 1) * g;
   var bd = bandBox(c, bb, s2 * 1.7, P.low, 18 * u), cx = cl(bb.cx, m + wid / 2, W - m - wid / 2), yc = bd.y + bd.h / 2;
+  if (useDup(c)) {
+    /* 1 outline source + 1 accent source + linearDistribution Duplicators + a
+       shapeTimeOffset Stagger replace 16 sampled step layers. The source keys run a
+       4 s cycle and each copy is offset by 0.5 s, so the highlight still advances one
+       step at a time. The past/future outline split becomes one travelling level. */
+    var cycle = K * 0.5, sIn = cl((c.cut.inDur || 0) * 0.6, 0, 0.35);
+    function phaseQ(f) { return mod((f - c.cut.origin) / c.comp.fps - sIn, cycle); }
+    var offSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xmBeatStep outline source', c.parent,
+      G.rect(-s2 * 0.4, -s2 * 0.4, s2 * 0.8, s2 * 0.8), { stroke: sc.fg, width: Math.max(1, 2.2 * u), alpha: 1 });
+    c.graph.byId[offSrc].attrs.hidden = true;
+    V.animate(c, offSrc, function (e, f) {
+      var q = phaseQ(f);
+      return { alpha: q < 2.5 ? 0.6 : 0.8 };
+    });
+    var onSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xmBeatStep active source', c.parent,
+      G.rect(-s2 / 2, -s2 / 2, s2, s2), { fill: acc(c), alpha: 1 });
+    c.graph.byId[onSrc].attrs.hidden = true;
+    V.animate(c, onSrc, function (e, f) {
+      var q = phaseQ(f);
+      if (q >= 0.5) return { alpha: 0, 'scale.x': 1, 'scale.y': 1 };
+      var pulse = Math.exp(-q * 7);
+      return { alpha: 1 - Math.exp(-q * 36), 'scale.x': 1 + 0.4 * pulse, 'scale.y': 1 + 0.4 * pulse };
+    });
+    var place = H.toScene(c, cx, yc), span = Math.round((K - 1) * 0.5 * c.comp.fps);
+    [offSrc, onSrc].forEach(function (src, si) {
+      var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xmBeatStep ' + (si ? 'active' : 'outline') + ' row', c.parent, src,
+        'linearDistribution', {
+          'generator.count': K,
+          'generator.size': (K - 1) * (s2 + g),
+          'generator.direction': 0,
+          position: place
+        });
+      C.stagger(c.graph, c.cut, c.cut.id + ' / xmBeatStep ' + (si ? 'active' : 'outline') + ' phase', dup, 0, span, dup, 'shapeTimeOffset');
+      V.animate(c, dup, function (e, f) {
+        var ph = phaseOf(c, f, true);
+        return { alpha: ph.ok ? ph.o : 0 };
+      });
+    });
+    return { steps: K };
+  }
   for (var i = 0; i < K; i++) {
     (function (idx) {
       var x = cx - wid / 2 + idx * (s2 + g) + s2 / 2, pt = H.toScene(c, x, yc);
