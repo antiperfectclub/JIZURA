@@ -483,6 +483,9 @@ function multiClip(graph, target, contoursByFrame, difference, label, options) {
 
 /* Clone a cut subtree into a new parent null for tile/split/overlay transitions.
  * Outgoing cuts whose layers ended at ctx.cut.end (= start) are held at their last pose across [start, end). */
+/* Cut transitions need independent copies of a whole group (each copy gets its own
+   position/scale/clip), which a shape-level Duplicator cannot express; keep the
+   subtree clone and carry its behaviour/deformer children so the copy still moves. */
 function cloneCutSubtree(graph, ctx, label, start, end, extraLayerIds) {
   var rootLayer = graph.byId[ctx.layerIds[0]];
   var rigId = graph.add('null', ctx.cut.id + ' / ' + label, rootLayer.parent, start, end, {});
