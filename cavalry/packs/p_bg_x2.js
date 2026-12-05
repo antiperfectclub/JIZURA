@@ -17,6 +17,10 @@ function wrap(v, m) {
   return ((v % m) + m) % m;
 }
 
+function useDup(c) {
+  return !(c.options && c.options.hostProfile && c.options.hostProfile.duplicator === false);
+}
+
 function lightOf(sc) {
   var L = H.lum(sc.bg);
   return L < 0.45 ? sc.fg : L < 0.78 ? '#FFFFFF' : H.mixHex(sc.accent, '#FFFFFF', 0.25);
@@ -187,6 +191,25 @@ register('xpPlusField', function (c) {
   var nx = Math.min(14, Math.ceil(W / sp) + 1), ny = Math.min(10, Math.ceil(Hh / sp) + 1);
   var ox = (W - (nx - 1) * sp) / 2, oy = (Hh - (ny - 1) * sp) / 2;
   var plusCmds = [['M', -arm, 0], ['L', arm, 0], ['M', 0, -arm], ['L', 0, arm]];
+  if (useDup(c)) {
+    /* 1 plus source + 2-pass linearDistribution grid Duplicator + shapeTimeOffset Stagger
+       replaces nx*ny editable plus layers. */
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Plus source', c.parent, plusCmds,
+      { stroke: c.sc.fg, width: lw, alpha: k });
+    c.graph.byId[src].attrs.hidden = true;
+    V.animate(c, src, function (e, f) {
+      var t = clk.absTime(f);
+      var ang = E.inOutCubic(0.5 + 0.5 * Math.sin(t * 0.7)) * 90;
+      return { rotation: -ang };
+    });
+    var grid = C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / Plus grid', c.parent, src, nx, ny, sp, sp, {
+      position: H.toScene(c, ox + (nx - 1) * sp / 2, oy + (ny - 1) * sp / 2)
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Plus phase', grid,
+      -Math.round(c.comp.fps * 1.5), 0, grid, 'shapeTimeOffset');
+    V.animate(c, grid, function (e, f) { return { alpha: clk.enter(f, 0.6) }; });
+    return;
+  }
   for (var j = 0; j < ny; j++) {
     for (var i = 0; i < nx; i++) {
       (function (ci, cj) {
@@ -201,7 +224,7 @@ register('xpPlusField', function (c) {
       })(i, j);
     }
   }
-});
+}, ['Plus field uses a two-pass linearDistribution grid Duplicator with a shapeTimeOffset Stagger instead of per-cell layers.']);
 
 /* 8. xpFoldPlanes */
 register('xpFoldPlanes', function (c) {
@@ -585,6 +608,24 @@ register('xpBlinkCells', function (c) {
   var cell = Math.max(U * H.p(P, 'cell', 0.095), Math.sqrt(W * Hh / 180)), gap = cell * 0.06, k = H.p(P, 'k', 0.09);
   var nx = Math.min(18, Math.ceil(W / cell)), ny = Math.min(12, Math.ceil(Hh / cell));
   var ox = (W - nx * cell) / 2, oy = (Hh - ny * cell) / 2;
+  if (useDup(c)) {
+    /* 1 cell source + 2-pass linearDistribution grid Duplicator + shapeTimeOffset Stagger
+       replaces nx*ny editable blink cells. */
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Blink cell source', c.parent,
+      G.rect(0, 0, cell - gap * 2, cell - gap * 2), { fill: c.sc.fg, alpha: k });
+    c.graph.byId[src].attrs.hidden = true;
+    V.animate(c, src, function (e, f) {
+      var q = clk.enter(f, 0.6);
+      var v = R.noise(clk.absTime(f) * 0.45, seed + 5) - 0.3;
+      return { alpha: v > 0 ? cl(v * 2) * k * q : 0 };
+    });
+    var grid = C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / Blink grid', c.parent, src, nx, ny, cell, cell, {
+      position: [ox + gap - W / 2 + (nx - 1) * cell / 2, Hh / 2 - oy - cell + gap + (ny - 1) * cell / 2]
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Blink phase', grid,
+      -Math.round(c.comp.fps * 1.5), 0, grid, 'shapeTimeOffset');
+    return;
+  }
   for (var j = 0; j < ny; j++) {
     for (var i = 0; i < nx; i++) {
       (function (ci, cj) {
@@ -598,7 +639,7 @@ register('xpBlinkCells', function (c) {
       })(i, j);
     }
   }
-});
+}, ['Blink cells use a two-pass linearDistribution grid Duplicator with a shapeTimeOffset Stagger instead of per-cell layers.']);
 
 /* 24. xpDriftMarks */
 register('xpDriftMarks', function (c) {
@@ -881,6 +922,29 @@ register('xpCropMarks', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, U = Math.min(W, Hh);
   var clk = H.bgClock(c, 'xpCropMarks'), sp = U * H.p(P, 'sp', 0.36), r = U * 0.02, arm = U * 0.038, k = H.p(P, 'k', 0.2);
   var lw = Math.max(1.5, U * 0.002), nx = Math.min(8, Math.ceil(W / sp) + 2), ny = Math.min(8, Math.ceil(Hh / sp) + 2);
+  if (useDup(c)) {
+    /* 1 crop-mark source + 2-pass linearDistribution grid Duplicator + shapeTimeOffset
+       Stagger replaces nx*ny editable marks; rotation direction is shared, not alternating. */
+    var srcCmds = G.ellipse(0, 0, r, r).concat([['M', -arm, 0], ['L', arm, 0], ['M', 0, -arm], ['L', 0, arm]]);
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Crop mark source', c.parent, srcCmds,
+      { stroke: c.sc.fg, width: lw, alpha: k });
+    c.graph.byId[src].attrs.hidden = true;
+    V.animate(c, src, function (e, f) {
+      return { rotation: -(clk.absTime(f) * 0.25 / DEG) };
+    });
+    var grid = C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / Crop grid', c.parent, src, nx, ny, sp, sp, {});
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Crop phase', grid,
+      -Math.round(c.comp.fps * 1.5), 0, grid, 'shapeTimeOffset');
+    V.animate(c, grid, function (e, f) {
+      var t = clk.absTime(f);
+      var ox = wrap(t * U * 0.012, sp) - sp / 2, oy = wrap(t * U * 0.007, sp) - sp / 2;
+      return {
+        'position.x': ox + (nx - 1) * sp / 2 - W / 2,
+        'position.y': Hh / 2 - oy - (ny - 1) * sp / 2,
+        alpha: clk.enter(f, 0.6)
+      };
+    });
+  } else {
   for (var j = 0; j < ny; j++) {
     for (var i = 0; i < nx; i++) {
       (function (ci, cj) {
@@ -896,6 +960,7 @@ register('xpCropMarks', function (c) {
       })(i, j);
     }
   }
+  }
   var m = U * 0.05, l = U * 0.05, cCmds = [];
   [[m, m, 1, 1], [W - m, m, -1, 1], [m, Hh - m, 1, -1], [W - m, Hh - m, -1, -1]].forEach(function (cp) {
     var x = cp[0] - W / 2, y = Hh / 2 - cp[1];
@@ -903,7 +968,7 @@ register('xpCropMarks', function (c) {
   });
   var corners = C.shape(c.graph, c.cut, c.cut.id + ' / Crop corners', c.parent, cCmds, { stroke: c.sc.fg, width: lw, alpha: k });
   V.animate(c, corners, function (e, f) { return { alpha: k * clk.enter(f, 0.6) }; });
-});
+}, ['Crop grid uses a two-pass linearDistribution grid Duplicator with a shapeTimeOffset Stagger instead of per-mark layers; rotation direction is shared.']);
 
 /* 36. xpScanner */
 register('xpScanner', function (c) {
