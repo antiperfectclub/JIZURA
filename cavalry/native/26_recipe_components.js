@@ -219,11 +219,44 @@ G.Graph.prototype.emit = function (options) {
 };
 
 /* Compress uniform/staggered horizontal lyrics into 1 textShape + 1 Sub-Mesh + 1 Stagger. */
+/* A compacted Sub-Mesh text keeps Cavalry's own advance, so a glyph payload is only
+   compactable when every glyph is upright, unscaled and free of per-glyph offsets. */
+function hasUniformHorizontalGlyphs(node) {
+  if (!Array.isArray(node.glyphs)) return true;
+  return node.glyphs.every(function (g) {
+    return !g.r90 && Math.abs((g.fs == null ? 1 : g.fs) - 1) < EPS &&
+      Math.abs(g.vx || 0) < EPS && Math.abs(g.vy || 0) < EPS;
+  });
+}
+
+/* The payload must also sit exactly where Cavalry would lay the same string out; otherwise
+   replacing the glyph layers with one textShape would silently move hand-placed glyphs. */
+function glyphLayoutMatches(node, options) {
+  if (!Array.isArray(node.glyphs)) return true;
+  var f = C.font(node, options);
+  var supplied = C.glyphs(node, f);
+  var plain = {};
+  Object.keys(node).forEach(function (k) { if (k !== 'glyphs') plain[k] = node[k]; });
+  var def = C.glyphs(plain, f);
+  if (def.length !== supplied.length) return false;
+  for (var i = 0; i < def.length; i++) {
+    if (Math.abs(def[i].x - supplied[i].x) > EPS || Math.abs(def[i].y - supplied[i].y) > EPS) return false;
+  }
+  return true;
+}
+
 function tryCompactText(graph, cut, node, parent, options, sampler) {
   var hp = options && options.hostProfile || {};
   if (hp.subMesh === false) return null;
-  if (node.vertical || node.glyphs || Math.abs(node.track || 0) > EPS ||
+  if (node.vertical || !hasUniformHorizontalGlyphs(node) || !glyphLayoutMatches(node, options) ||
+      Math.abs(node.track || 0) > EPS ||
       (node._jzPost && node._jzPost.length) || (node._jzTwins && node._jzTwins.length)) return null;
+  /* A recipe may hand the sampler a native behaviour recipe instead of baked per-character
+     keys; `_jzNativeOnly` skips the curve matching entirely. */
+  var nativeHooks = Array.isArray(sampler && sampler._jzNative) ? sampler._jzNative : null;
+  if (nativeHooks && nativeHooks.length && sampler._jzNativeOnly) {
+    return C.textSubMesh(graph, cut, node, parent, options, null, 0, nativeHooks);
+  }
   var gs = C.glyphs(node, C.font(node, options));
   var start = Math.max(cut.start, cut.origin + (node.delayFrames || 0)), end = cut.end;
   if (start >= end || gs.length < 2 || end - start > 1200) return null;
@@ -253,7 +286,7 @@ function tryCompactText(graph, cut, node, parent, options, sampler) {
     if (Math.abs(delay) > Math.min(24, end - start - 1)) return null;
   }
   var base = rows[delay < 0 ? rows.length - 1 : 0];
-  return C.textSubMesh(graph, cut, node, parent, options, base, delay);
+  return C.textSubMesh(graph, cut, node, parent, options, base, delay, nativeHooks);
 }
 
 /* Native Cavalry Duplicator + Stagger (shapeTimeOffset & shapeOpacity) for Comet trails. */
