@@ -6,6 +6,40 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, DEG = H.DEG, TAU = H.TAU;
 var ctr = H.contrast, isDark = H.dark, mixHex = H.mixHex, lum = H.lum;
+function useDup(c) {
+  var hp = (c.options && c.options.hostProfile) || {};
+  return hp.duplicator !== false && hp.subMesh !== false;
+}
+function keepSubMesh(c) {
+  return !(c.options && c.options.hostProfile && c.options.hostProfile.subMesh === false);
+}
+/* Clone a glyph plus only its Sub-Mesh chain (mesh + mesh Stagger + the edges that tie
+   them to the textShape), so treatment copies keep the original per-character motion.
+   Treatment-added clip deformers are deliberately not copied: recipes such as splitColor
+   clip the source before cloning and add a second slice to the copy. */
+function cloneGlyph(c, id, label) {
+  var src = c.graph.byId[id];
+  if (!src) throw new Error('Missing clone source: ' + id);
+  if (!keepSubMesh(c) || src.type !== 'textShape') return V.cloneLayer(c.graph, id, label);
+  var meshes = c.graph.layers.filter(function (n) { return n.parent === id && n.type === 'subMesh'; });
+  if (!meshes.length) return V.cloneLayer(c.graph, id, label);
+  var cln = V.cloneLayer(c.graph, id, label);
+  meshes.forEach(function (mesh) {
+    var dm = V.cloneLayer(c.graph, mesh.id, label);
+    dm.parent = cln.id;
+    var me = c.graph.edges.filter(function (e) { return e.from === mesh.id && e.to === id; })[0];
+    c.graph.edges.push({ from: dm.id, output: me ? me.output : 'id', to: cln.id, input: me ? me.input : 'deformers' });
+    c.graph.layers.filter(function (n) { return n.parent === mesh.id && n.type === 'stagger'; })
+      .forEach(function (st) {
+        var ds = V.cloneLayer(c.graph, st.id, label);
+        ds.parent = dm.id;
+        var se = c.graph.edges.filter(function (e) { return e.from === st.id && e.to === mesh.id; })[0];
+        c.graph.edges.push({ from: ds.id, output: se ? se.output : 'id', to: dm.id, input: se ? se.input : 'shapeTimeOffset' });
+      });
+  });
+  return cln;
+}
+
 
 function reg(key, src, fn, diffs) {
   N.register('treat', key, { source: src, scope: 'glyph', build: fn, differences: diffs || [] });
@@ -321,12 +355,12 @@ reg('hrInkBleed', 'src/11p_horror2.js', function (c) {
     var single = ng.gs.length === 1 && (c.cut.nodes || []).length > 4;
     if (!single && !hasPieceMotion(c)) {
       ng.items.forEach(function (it) {
-        var h1 = V.cloneLayer(c.graph, it.tid, 'Ink halo outer');
+        var h1 = cloneGlyph(c, it.tid, 'Ink halo outer');
         setAttrStroke(h1, halo, Math.max(1.5, it.src.attrs.fontSize * 0.08));
         setAttrAlpha(h1, 0.24);
         shiftLayer(h1, 0, s * 0.02);
         behind(c.graph, h1.id, it.tid);
-        var h2 = V.cloneLayer(c.graph, it.tid, 'Ink halo inner');
+        var h2 = cloneGlyph(c, it.tid, 'Ink halo inner');
         setAttrStroke(h2, halo, Math.max(1, it.src.attrs.fontSize * 0.04));
         setAttrAlpha(h2, 0.42);
         shiftLayer(h2, 0, s * 0.01);
@@ -447,7 +481,7 @@ reg('hrDoubleExp', 'src/11p_horror2.js', function (c) {
     }, c.sc.sub || col);
     var p1 = (cs % 360) * DEG, p2 = ((cs * 7 + 53) % 360) * DEG;
     ng.items.forEach(function (it) {
-      var gh = V.cloneLayer(c.graph, it.tid, 'Double exposure');
+      var gh = cloneGlyph(c, it.tid, 'Double exposure');
       setAttrColor(gh, dc);
       behind(c.graph, gh.id, it.tid);
       C.sample(c.graph, gh.id, gh.start, gh.end, function (f) {
@@ -758,7 +792,7 @@ reg('hzColdRim', 'src/11p_x2_horrorB.js', function (c) {
     var col = nodeCol(c, ng), s = ng.node.size, d = Math.max(1.5, s * dRatio);
     var shade = mixHex(col, c.sc.bg, ctr(col, c.sc.bg) > 6 ? 0.6 : 0.48);
     ng.items.forEach(function (it) {
-      var rim = V.cloneLayer(c.graph, it.tid, 'Cold rim');
+      var rim = cloneGlyph(c, it.tid, 'Cold rim');
       setAttrColor(rim, col);
       shiftLayer(rim, side * d, -d * 0.8);
       behind(c.graph, rim.id, it.tid);
@@ -775,7 +809,7 @@ reg('hzHusk', 'src/11p_x2_horrorB.js', function (c) {
     var col = nodeCol(c, ng);
     ng.items.forEach(function (it) {
       var sz = it.src.attrs.fontSize, lw = Math.max(1.3, sz * 0.024);
-      var rim = V.cloneLayer(c.graph, it.tid, 'Husk outline');
+      var rim = cloneGlyph(c, it.tid, 'Husk outline');
       setAttrStroke(rim, col, lw);
       afterLayer(c.graph, rim.id, it.tid);
       var gaps = [], yTop = -sz * 0.9, yBot = sz * 0.9, x = -sz * 0.7;
@@ -799,10 +833,32 @@ reg('hzDragMarks', 'src/11p_x2_horrorB.js', function (c) {
   nodeGroups(c).forEach(function (ng) {
     if (hasPieceMotion(c)) return;
     var col = nodeCol(c, ng), tc = mixHex(col, c.sc.bg, 0.45), n = 9, s = ng.node.size;
+    if (useDup(c) && n >= 5) {
+      /* One trail source + linearDistribution + position.y/shapeOpacity Staggers replace
+         the nine offset clones; the clones keep the original per-glyph Sub-Mesh motion. */
+      var dxt = s * lean, dyt = s * len;
+      ng.items.forEach(function (it) {
+        var src = cloneGlyph(c, it.tid, 'Drag trail source');
+        setAttrColor(src, tc);
+        src.attrs.hidden = true;
+        var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Drag trail ' + it.idx, ng.parent, src.id,
+          'linearDistribution', {
+            'generator.count': n,
+            'generator.size': Math.abs(dxt) * (n - 1) / n,
+            'generator.direction': 0,
+            position: [dxt * (n + 1) / (2 * n), -dyt * (n + 1) / (2 * n)]
+          });
+        C.stagger(c.graph, c.cut, c.cut.id + ' / Drag trail depth ' + it.idx, dup, -dyt / n, -dyt, dup, 'position.y');
+        C.stagger(c.graph, c.cut, c.cut.id + ' / Drag trail fade ' + it.idx, dup, 42, 42 / n, dup, 'shapeOpacity');
+        behind(c.graph, dup, it.tid);
+        behind(c.graph, src.id, it.tid);
+      });
+      return;
+    }
     ng.items.forEach(function (it) {
       for (var step = n; step >= 1; step--) {
         var frac = step / n;
-        var g = V.cloneLayer(c.graph, it.tid, 'Drag trail ' + step);
+        var g = cloneGlyph(c, it.tid, 'Drag trail ' + step);
         setAttrColor(g, tc);
         setAttrAlpha(g, 0.42 * (1 - (step - 1) / n));
         shiftLayer(g, s * lean * frac, s * len * frac);
@@ -834,7 +890,7 @@ reg('kzSpeedShadow', 'src/11p_x2_kineticB.js', function (c) {
     for (var step = n; step >= 1; step--) {
       (function (stIdx) {
         ng.items.forEach(function (it) {
-          var cln = V.cloneLayer(c.graph, it.tid, 'Speed ' + stIdx);
+          var cln = cloneGlyph(c, it.tid, 'Speed ' + stIdx);
           setAttrColor(cln, tc);
           behind(c.graph, cln.id, it.tid);
           C.sample(c.graph, cln.id, cln.start, cln.end, function (f) {
@@ -863,7 +919,7 @@ reg('kzOnionSkin', 'src/11p_x2_kineticB.js', function (c) {
       (function (stIdx) {
         var decay = Math.pow(0.62, stIdx - 1) * 0.85;
         ng.items.forEach(function (it) {
-          var gh = V.cloneLayer(c.graph, it.tid, 'Onion ' + stIdx);
+          var gh = cloneGlyph(c, it.tid, 'Onion ' + stIdx);
           setAttrStroke(gh, tc, Math.max(1.2, it.src.attrs.fontSize * 0.024));
           behind(c.graph, gh.id, it.tid);
           C.sample(c.graph, gh.id, gh.start, gh.end, function (f) {
@@ -966,7 +1022,7 @@ reg('kzStepShear', 'src/11p_x2_kineticB.js', function (c) {
     ng.items.forEach(function (it) {
       var src = it.src, origId = it.tid;
       strips.forEach(function (st, bi) {
-        var clone = bi === 0 ? src : V.cloneLayer(c.graph, origId, 'Shear strip ' + bi);
+        var clone = bi === 0 ? src : cloneGlyph(c, origId, 'Shear strip ' + bi);
         if (bi > 0) afterLayer(c.graph, clone.id, origId);
         var box = V.polygon(-xW, -st.y1, xW, -st.y0);
         C.sample(c.graph, clone.id, clone.start, clone.end, function (f) {
@@ -1238,13 +1294,13 @@ reg('wzKinpaku', 'src/11p_x2_waB.js', function (c) {
         (hashSeed(seed ^ it.idx, i, 405) < 0.7 ? polys1 : polys2).push(poly);
       }
       if (polys1.length) {
-        var g1 = V.cloneLayer(c.graph, it.tid, 'Kinpaku gold');
+        var g1 = cloneGlyph(c, it.tid, 'Kinpaku gold');
         setAttrColor(g1, gold);
         afterLayer(c.graph, g1.id, it.tid);
         localMultiClip(c.graph, g1.id, polys1, false, 'Kinpaku leaf', c.options);
       }
       if (polys2.length) {
-        var g2 = V.cloneLayer(c.graph, it.tid, 'Kinpaku leaf2');
+        var g2 = cloneGlyph(c, it.tid, 'Kinpaku leaf2');
         setAttrColor(g2, gold2);
         afterLayer(c.graph, g2.id, it.tid);
         localMultiClip(c.graph, g2.id, polys2, false, 'Kinpaku tone2', c.options);

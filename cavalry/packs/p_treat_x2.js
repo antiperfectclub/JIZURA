@@ -6,6 +6,40 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, DEG = H.DEG, TAU = H.TAU;
 var ctr = H.contrast, isDark = H.dark, mixHex = H.mixHex, lum = H.lum;
+function useDup(c) {
+  var hp = (c.options && c.options.hostProfile) || {};
+  return hp.duplicator !== false && hp.subMesh !== false;
+}
+function keepSubMesh(c) {
+  return !(c.options && c.options.hostProfile && c.options.hostProfile.subMesh === false);
+}
+/* Clone a glyph plus only its Sub-Mesh chain (mesh + mesh Stagger + the edges that tie
+   them to the textShape), so treatment copies keep the original per-character motion.
+   Treatment-added clip deformers are deliberately not copied: recipes such as splitColor
+   clip the source before cloning and add a second slice to the copy. */
+function cloneGlyph(c, id, label) {
+  var src = c.graph.byId[id];
+  if (!src) throw new Error('Missing clone source: ' + id);
+  if (!keepSubMesh(c) || src.type !== 'textShape') return V.cloneLayer(c.graph, id, label);
+  var meshes = c.graph.layers.filter(function (n) { return n.parent === id && n.type === 'subMesh'; });
+  if (!meshes.length) return V.cloneLayer(c.graph, id, label);
+  var cln = V.cloneLayer(c.graph, id, label);
+  meshes.forEach(function (mesh) {
+    var dm = V.cloneLayer(c.graph, mesh.id, label);
+    dm.parent = cln.id;
+    var me = c.graph.edges.filter(function (e) { return e.from === mesh.id && e.to === id; })[0];
+    c.graph.edges.push({ from: dm.id, output: me ? me.output : 'id', to: cln.id, input: me ? me.input : 'deformers' });
+    c.graph.layers.filter(function (n) { return n.parent === mesh.id && n.type === 'stagger'; })
+      .forEach(function (st) {
+        var ds = V.cloneLayer(c.graph, st.id, label);
+        ds.parent = dm.id;
+        var se = c.graph.edges.filter(function (e) { return e.from === st.id && e.to === mesh.id; })[0];
+        c.graph.edges.push({ from: ds.id, output: se ? se.output : 'id', to: dm.id, input: se ? se.input : 'shapeTimeOffset' });
+      });
+  });
+  return cln;
+}
+
 
 function reg(key, fn, diffs) {
   N.register('treat', key, { source: 'src/11p_x2_treat.js', scope: 'glyph', build: fn, differences: diffs || [] });
@@ -298,12 +332,12 @@ reg('xoBeltBand', function (c) {
     var a = at - 0.5, b = at + hBand - 0.5, g = onPlate(c.sc, col) ? 0 : 0.025;
     ng.items.forEach(function (it) {
       if (g > 0) {
-        var gap = V.cloneLayer(c.graph, it.tid, 'Belt gap');
+        var gap = cloneGlyph(c, it.tid, 'Belt gap');
         setAttrColor(gap, c.sc.bg);
         afterLayer(c.graph, gap.id, it.tid);
         clipSliceY(c.graph, gap.id, it.g, a, b, 'Belt gap slice', c.options);
       }
-      var belt = V.cloneLayer(c.graph, it.tid, 'Belt accent');
+      var belt = cloneGlyph(c, it.tid, 'Belt accent');
       setAttrColor(belt, c2);
       afterLayer(c.graph, belt.id, it.tid);
       clipSliceY(c.graph, belt.id, it.g, a + g, b - g, 'Belt inner slice', c.options);
@@ -320,7 +354,7 @@ reg('xoFoldHalf', function (c) {
     var c2 = v === 'acc' ? twoTone(c.sc, col) : (lum(col) < 0.5 ? mixHex(col, '#FFFFFF', 0.42) : mixHex(col, '#000000', 0.36));
     if (ctr(c2, c.sc.bg) < 1.6 || ctr(c2, col) < 1.25) c2 = mixHex(col, c.sc.bg, 0.5);
     ng.items.forEach(function (it) {
-      var back = V.cloneLayer(c.graph, it.tid, 'Fold back half');
+      var back = cloneGlyph(c, it.tid, 'Fold back half');
       setAttrColor(back, c2);
       behind(c.graph, back.id, it.tid);
       var w = Math.max(it.g.w, it.g.h) * 1.15, h = Math.max(it.g.h, it.g.w) * 1.15;
@@ -340,7 +374,7 @@ reg('xoDiagSplit', function (c) {
     var a = ang * DEG, nx = Math.cos(a), ny = Math.sin(a), tx = -ny, ty = nx, Lg = Rrad * 4;
     var spanAlong = ng.node.vertical ? B.hh : B.hw;
     ng.items.forEach(function (it) {
-      var over = V.cloneLayer(c.graph, it.tid, 'Diag split color');
+      var over = cloneGlyph(c, it.tid, 'Diag split color');
       setAttrColor(over, c2);
       afterLayer(c.graph, over.id, it.tid);
       var byF = Object.create(null);
@@ -370,10 +404,10 @@ reg('xoGraphFill', function (c) {
     var col = nodeCol(c, ng), bgCol = v === 'duo' ? accentFor(c.sc, col, 1.6) : mixHex(col, c.sc.bg, 0.7);
     ng.items.forEach(function (it) {
       var sz = it.src.attrs.fontSize;
-      var bgL = V.cloneLayer(c.graph, it.tid, 'Graph fill bg');
+      var bgL = cloneGlyph(c, it.tid, 'Graph fill bg');
       setAttrColor(bgL, bgCol);
       behind(c.graph, bgL.id, it.tid);
-      var rim = V.cloneLayer(c.graph, it.tid, 'Graph fill rim');
+      var rim = cloneGlyph(c, it.tid, 'Graph fill rim');
       setAttrStroke(rim, col, Math.max(1.3, sz * 0.022));
       afterLayer(c.graph, rim.id, it.tid);
       localMultiClip(c.graph, it.tid, patternPolys('grid', it.g), false, 'Graph grid clip', c.options);
@@ -394,7 +428,7 @@ reg('xoFadeHem', function (c) {
       var slices = [bands[0]];
       for (var i = 1; i < bands.length; i++) {
         var b = bands[i];
-        var cln = V.cloneLayer(c.graph, it.tid, 'Fade hem ' + i);
+        var cln = cloneGlyph(c, it.tid, 'Fade hem ' + i);
         if (cln.keys.alpha) V.changeTrack(cln, 'alpha', function (v) { return cl(v * b[2]); });
         else cln.attrs.alpha = cl(origA * b[2]);
         afterLayer(c.graph, cln.id, it.tid);
@@ -415,9 +449,9 @@ reg('xoHalfScreen', function (c) {
     var col = nodeCol(c, ng);
     ng.items.forEach(function (it) {
       var sz = it.src.attrs.fontSize;
-      var lower = V.cloneLayer(c.graph, it.tid, 'HalfScreen lower');
+      var lower = cloneGlyph(c, it.tid, 'HalfScreen lower');
       behind(c.graph, lower.id, it.tid);
-      var rim = V.cloneLayer(c.graph, it.tid, 'HalfScreen rim');
+      var rim = cloneGlyph(c, it.tid, 'HalfScreen rim');
       setAttrStroke(rim, col, Math.max(1.2, sz * 0.016));
       afterLayer(c.graph, rim.id, lower.id);
       clipSliceY(c.graph, it.tid, it.g, -0.8, at, 'HalfScreen top solid', c.options);
@@ -441,7 +475,7 @@ reg('xoBorderBands', function (c) {
       for (var k = 1; k < n; k++) {
         var bCol = ((k % 2 === 0) === !!first) ? col : c2;
         var y0 = lo + span * k / n, y1 = (k === n - 1) ? 0.7 : lo + span * (k + 1) / n;
-        var cln = V.cloneLayer(c.graph, it.tid, 'Border band ' + k);
+        var cln = cloneGlyph(c, it.tid, 'Border band ' + k);
         setAttrColor(cln, bCol);
         afterLayer(c.graph, cln.id, it.tid);
         clipSliceY(c.graph, cln.id, it.g, y0, y1, 'Band ' + k, c.options);
@@ -467,7 +501,7 @@ reg('xoContour', function (c) {
       setAttrStroke(it.src, col, u * 1.15);
       var rings = small ? [[5, outer], [3, c.sc.bg]] : [[9, outer], [7, c.sc.bg], [5, col], [3, c.sc.bg]];
       rings.forEach(function (rSpec, ri) {
-        var cln = V.cloneLayer(c.graph, it.tid, 'Contour ' + ri);
+        var cln = cloneGlyph(c, it.tid, 'Contour ' + ri);
         setAttrStroke(cln, rSpec[1], u * rSpec[0]);
         behind(c.graph, cln.id, it.tid);
       });
@@ -485,14 +519,14 @@ reg('xoCutLine', function (c) {
     var rc = cc ? markCol(c.sc, col) : accentFor(c.sc, col, 1.3);
     ng.items.forEach(function (it) {
       var sz = it.src.attrs.fontSize, d = sz * df, lw = Math.max(1.6, sz * 0.022);
-      var outer = V.cloneLayer(c.graph, it.tid, 'Cut line ring');
+      var outer = cloneGlyph(c, it.tid, 'Cut line ring');
       setAttrStroke(outer, rc, d + lw * 2);
       behind(c.graph, outer.id, it.tid);
       var w = Math.max(it.g.w, sz) * 1.15, h = Math.max(it.g.h, sz) * 1.15, per = sz * 0.15, dash = sz * 0.085;
       var polys = [];
       for (var x = -(w + h); x < w + h; x += per) polys.push(V.polygon(x, -h, x + dash, h));
       localMultiClip(c.graph, outer.id, polys, false, 'Cut line dashes', c.options);
-      var inner = V.cloneLayer(c.graph, it.tid, 'Cut line gap');
+      var inner = cloneGlyph(c, it.tid, 'Cut line gap');
       setAttrStroke(inner, c.sc.bg, d);
       behind(c.graph, inner.id, it.tid);
     });
@@ -525,7 +559,7 @@ reg('xoTwinOutline', function (c) {
     var col = nodeCol(c, ng), c2 = accentFor(c.sc, col, 1.3), sz = ng.node.size, d = sz * df;
     ng.items.forEach(function (it) {
       setAttrStroke(it.src, col, Math.max(1.5, it.src.attrs.fontSize * k));
-      var cln = V.cloneLayer(c.graph, it.tid, 'Twin outline');
+      var cln = cloneGlyph(c, it.tid, 'Twin outline');
       setAttrStroke(cln, c2, Math.max(1.5, it.src.attrs.fontSize * k));
       behind(c.graph, cln.id, it.tid);
       var gx = it.g.x + (it.g.vx || 0), gy = it.g.y + (it.g.vy || 0);
@@ -552,7 +586,7 @@ reg('xoBlobKnock', function (c) {
     ng.items.forEach(function (it) {
       var sz = it.src.attrs.fontSize;
       setAttrColor(it.src, tc);
-      var blob = V.cloneLayer(c.graph, it.tid, 'Blob rim');
+      var blob = cloneGlyph(c, it.tid, 'Blob rim');
       setAttrStroke(blob, col, Math.max(4, sz * k));
       behind(c.graph, blob.id, it.tid);
       if (lag > 0) {
@@ -581,11 +615,11 @@ reg('xoEmboss', function (c) {
     if (ctr(hi, c.sc.bg) < 1.15) hi = mixHex(c.sc.bg, c.sc.fg, 0.3);
     var d = ng.node.size * df * (flip ? -1 : 1);
     ng.items.forEach(function (it) {
-      var clLo = V.cloneLayer(c.graph, it.tid, 'Emboss low');
+      var clLo = cloneGlyph(c, it.tid, 'Emboss low');
       setAttrColor(clLo, lo);
       shiftLayer(clLo, d, d);
       behind(c.graph, clLo.id, it.tid);
-      var clHi = V.cloneLayer(c.graph, it.tid, 'Emboss high');
+      var clHi = cloneGlyph(c, it.tid, 'Emboss high');
       setAttrColor(clHi, hi);
       shiftLayer(clHi, -d, -d);
       behind(c.graph, clHi.id, it.tid);
@@ -605,7 +639,7 @@ reg('xoBandExtrude', function (c) {
     ng.items.forEach(function (it) {
       for (var s = steps; s >= 1; s--) {
         var f = s / steps, band = s <= steps / 3 ? A : (s <= (2 * steps) / 3 ? B : A);
-        var cln = V.cloneLayer(c.graph, it.tid, 'Band extrude ' + s);
+        var cln = cloneGlyph(c, it.tid, 'Band extrude ' + s);
         setAttrColor(cln, band);
         shiftLayer(cln, dir[0] * totalL * f, dir[1] * totalL * f);
         behind(c.graph, cln.id, it.tid);
@@ -622,7 +656,7 @@ reg('xoFloorShadow', function (c) {
     var sh = shadeCol(c.sc, nodeCol(c, ng)), b = itemBounds(ng), s = ng.node.size;
     var yb = b.y1 - s * 0.075;
     ng.items.forEach(function (it) {
-      var cln = V.cloneLayer(c.graph, it.tid, 'Floor shadow');
+      var cln = cloneGlyph(c, it.tid, 'Floor shadow');
       setAttrColor(cln, sh);
       behind(c.graph, cln.id, it.tid);
       C.sample(c.graph, cln.id, it.src.start, it.src.end, function (f) {
@@ -685,8 +719,29 @@ reg('xoHollowBlock', function (c) {
       it.src.attrs.fill = true; it.src.attrs.stroke = true;
       it.src.attrs['stroke.strokeColor'] = col;
       it.src.attrs['stroke.width'] = Math.max(1.5, sz * k);
+      if (useDup(c) && steps >= 4) {
+        /* One block source + linearDistribution + a position.y Stagger replace the steps
+           extrusion clones while keeping the source Sub-Mesh on the copies. */
+        var dxt = dir[0] * L, dyt = dir[1] * L;
+        var src = cloneGlyph(c, it.tid, 'Hollow block source');
+        setAttrColor(src, col);
+        src.attrs.fill = true; src.attrs.stroke = false;
+        src.attrs.hidden = true;
+        var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Hollow block ' + it.idx, ng.parent, src.id,
+          'linearDistribution', {
+            'generator.count': steps,
+            'generator.size': Math.abs(dxt) * (steps - 1) / steps,
+            'generator.direction': 0,
+            position: [dxt * (steps + 1) / (2 * steps), -dyt * (steps + 1) / (2 * steps)]
+          });
+        C.stagger(c.graph, c.cut, c.cut.id + ' / Hollow block depth ' + it.idx, dup,
+          -dyt / steps, -dyt, dup, 'position.y');
+        behind(c.graph, dup, it.tid);
+        behind(c.graph, src.id, it.tid);
+        return;
+      }
       for (var s = steps; s >= 1; s--) {
-        var f = s / steps, cln = V.cloneLayer(c.graph, it.tid, 'Hollow block ext ' + s);
+        var f = s / steps, cln = cloneGlyph(c, it.tid, 'Hollow block ext ' + s);
         setAttrColor(cln, col);
         cln.attrs.fill = true; cln.attrs.stroke = false;
         shiftLayer(cln, dir[0] * L * f, dir[1] * L * f);
@@ -704,7 +759,7 @@ reg('xoBlowUp', function (c) {
     if (ng.node.size > Math.min(c.comp.width, c.comp.height) * 0.5) return;
     var B = itemBox(ng);
     ng.items.forEach(function (it) {
-      var cln = V.cloneLayer(c.graph, it.tid, 'BlowUp ghost');
+      var cln = cloneGlyph(c, it.tid, 'BlowUp ghost');
       behind(c.graph, cln.id, it.tid);
       var gx = it.g.x + (it.g.vx || 0), gy = it.g.y + (it.g.vy || 0);
       C.sample(c.graph, cln.id, it.src.start, it.src.end, function (f) {
@@ -980,7 +1035,7 @@ reg('xoThread', function (c) {
     if (onPlate(c.sc, col)) return;
     var lc = markCol(c.sc, col), vert = !!ng.node.vertical, s = ng.node.size, lw = Math.max(1.5, s * k);
     ng.items.forEach(function (it) {
-      var sep = V.cloneLayer(c.graph, it.tid, 'Thread cutout');
+      var sep = cloneGlyph(c, it.tid, 'Thread cutout');
       setAttrStroke(sep, c.sc.bg, Math.max(2, it.src.attrs.fontSize * 0.1));
       behind(c.graph, sep.id, it.tid);
     });
@@ -1136,11 +1191,11 @@ reg('xoAltWeight', function (c) {
       var heavy = (ix + (first ? 0 : 1)) % 2 === 0;
       var sz = it.src.attrs.fontSize;
       if (heavy) {
-        var fat = V.cloneLayer(c.graph, it.tid, 'Heavy stem');
+        var fat = cloneGlyph(c, it.tid, 'Heavy stem');
         setAttrStroke(fat, col, Math.max(1, sz * kB));
         behind(c.graph, fat.id, it.tid);
       } else if (!plate && kT > 0) {
-        var pare = V.cloneLayer(c.graph, it.tid, 'Light pare');
+        var pare = cloneGlyph(c, it.tid, 'Light pare');
         setAttrStroke(pare, c.sc.bg, Math.max(1, sz * kT));
         afterLayer(c.graph, pare.id, it.tid);
       }
@@ -1176,10 +1231,10 @@ reg('xoMixedFills', function (c) {
       var ix = one ? mi : (it.g.ci + it.g.li), mode = (ix + off) % 3;
       if (mode === 0) return;
       var sz = it.src.attrs.fontSize, pat = mode === 1 ? aPat : bPat;
-      var bgL = V.cloneLayer(c.graph, it.tid, 'MixFill bg');
+      var bgL = cloneGlyph(c, it.tid, 'MixFill bg');
       setAttrColor(bgL, tone);
       behind(c.graph, bgL.id, it.tid);
-      var rim = V.cloneLayer(c.graph, it.tid, 'MixFill rim');
+      var rim = cloneGlyph(c, it.tid, 'MixFill rim');
       setAttrStroke(rim, col, Math.max(1.2, sz * 0.02));
       afterLayer(c.graph, rim.id, it.tid);
       localMultiClip(c.graph, it.tid, patternPolys(pat, it.g), false, 'MixFill pat', c.options);
@@ -1243,7 +1298,7 @@ reg('xoHalfKnock', function (c) {
       behind(c.graph, pid, ng.firstTid);
     });
     ng.items.forEach(function (it) {
-      var knock = V.cloneLayer(c.graph, it.tid, 'HalfKnock inner');
+      var knock = cloneGlyph(c, it.tid, 'HalfKnock inner');
       setAttrColor(knock, tc);
       afterLayer(c.graph, knock.id, it.tid);
       if (vert) {
@@ -1316,7 +1371,7 @@ reg('xoOverlapKern', function (c) {
       var d = shifts[it.idx] || 0;
       shiftLayer(it.src, vert ? 0 : d, vert ? d : 0);
       if (!hasPieceMotion(c)) {
-        var sep = V.cloneLayer(c.graph, it.tid, 'Overlap stroke');
+        var sep = cloneGlyph(c, it.tid, 'Overlap stroke');
         setAttrStroke(sep, c.sc.bg, Math.max(2, it.src.attrs.fontSize * k));
         behind(c.graph, sep.id, it.tid);
       }
