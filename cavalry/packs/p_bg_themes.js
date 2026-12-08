@@ -454,6 +454,32 @@ register('kzSqueezeLines', 'src/11p_x2_kineticA.js', function (c) {
   var clk = H.bgClock(c, 'kzSqueezeLines'), vert = P.vert !== false, L = vert ? W : Hh;
   var n = Math.max(12, Math.round(H.p(P, 'n', 36))), k = H.p(P, 'k', 0.12), lam = L * H.p(P, 'lam', 0.7);
   var amp = lam / TAU * 0.78, lw = Math.max(2, U * 0.0035), per = H.p(P, 'per', 5);
+  if (useDup(c)) {
+    /* One line + linearDistribution across the frame, with one Stagger shapeTimeOffset reading
+       a single sine track at different phases: the travelling wave and its density shading
+       are preserved without 40 hand-built strips. */
+    var count = n + 4, step = L / n, srcCols = [];
+    for (var hi = -2; hi < n + 2; hi++) srcCols.push(wrap(hi, 9) === 4 ? c.sc.accent : c.sc.fg);
+    var lineSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Squeeze line source', c.parent,
+      vert ? G.rect(-lw / 2, -Hh / 2, lw, Hh) : G.rect(-W / 2, -lw / 2, W, lw),
+      { fill: c.sc.fg, alpha: 1 });
+    c.graph.byId[lineSrc].attrs.hidden = true;
+    var lineDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Squeeze lines', c.parent, lineSrc, 'linearDistribution', {
+      'generator.count': count,
+      'generator.size': (count - 1) * step,
+      'generator.direction': vert ? 0 : 1
+    });
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Squeeze palette', c.parent, srcCols, lineDup, 'colors');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Squeeze phase', lineDup,
+      -Math.round(c.comp.fps * per), 0, lineDup, 'shapeTimeOffset');
+    V.animate(c, lineSrc, function (e, f) {
+      var t = clk.absTime(f) / per, q = clk.enter(f, 0.6), ph = TAU * (0.5 / n - t);
+      var x = amp * Math.sin(ph), dens = 1 - 0.78 * Math.cos(ph);
+      var a = k * (0.55 + 0.25 * dens) * q;
+      return vert ? { 'position.x': x, alpha: a } : { 'position.y': x, alpha: a };
+    });
+    return;
+  }
   for (var i = -2; i < n + 2; i++) {
     (function (idx) {
       var x0 = (idx + 0.5) / n * L, hot = wrap(idx, 9) === 4;

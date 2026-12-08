@@ -21,6 +21,10 @@ function fract(v) {
   return v - Math.floor(v);
 }
 
+function useDup(c) {
+  return !(c.options && c.options.hostProfile && c.options.hostProfile.duplicator === false);
+}
+
 function hues(sc) {
   var out = [], seen = Object.create(null);
   [sc.accent, sc.accent2, sc.ghostA, sc.ghostB, sc.fg].forEach(function (col) {
@@ -893,6 +897,51 @@ register('rainWindow', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, U = Math.min(W, Hh), dk = H.dark(c.sc.bg);
   var clk = H.bgClock(c, 'rainWindow'), seed = H.p(P, 'seed', 1), tn = Math.tan(H.p(P, 'ang', 8) * DEG);
   var k = H.p(P, 'k', 0.15), col = H.layC(c.sc, k), nRain = 36, span = W + Hh * Math.abs(tn);
+  if (useDup(c)) {
+    /* One streak + randomDistribution for placement, with Stagger shapeTimeOffset reading a
+       single wrap cycle at different phases, replaces 36 hand-built streaks. */
+    var rainRig = c.graph.add('null', c.cut.id + ' / Rain rig', c.parent, c.cut.start, c.cut.end, {});
+    var L0 = Hh * 0.06;
+    var streak = C.shape(c.graph, c.cut, c.cut.id + ' / Rain streak source', rainRig,
+      [['M', 0, 0], ['L', L0 * tn, -L0]], { stroke: col, width: Math.max(1, U * 0.0016), alpha: 0.85 });
+    c.graph.byId[streak].attrs.hidden = true;
+    var rainDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Rain streaks', rainRig, streak, 'randomDistribution', {
+      'generator.count': nRain,
+      'generator.size': Math.max(span, Hh) * 0.95,
+      'generator.seed': seed,
+      'generator.stagger': 0.5
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Rain phase', rainDup,
+      -Math.round(c.comp.fps * 1.6), 0, rainDup, 'shapeTimeOffset');
+    V.animate(c, streak, function (e, f) {
+      var t = clk.absTime(f), y = wrap(t * Hh * 1.7, Hh + L0) - L0;
+      return { 'position.y': Hh / 2 - y };
+    });
+    V.animate(c, rainRig, function (e, f) { return { alpha: clk.enter(f, 0.6) }; });
+    var dc0 = H.layC(c.sc, k * 1.5), hc0 = dk ? H.layC(c.sc, k * 3.5) : H.mixHex(c.sc.bg, '#FFFFFF', 0.7);
+    var nDrops0 = Math.min(14, Math.max(4, Math.round(H.p(P, 'drops', 10))));
+    var r0 = U * 0.013;
+    var dropSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Rain drop source', rainRig,
+      G.ellipse(0, 0, r0 * 0.9, r0).concat(G.ellipse(-r0 * 0.3, r0 * 0.35, r0 * 0.25, r0 * 0.25)),
+      { fill: dc0, stroke: hc0, width: 0.8, alpha: 0.9 });
+    c.graph.byId[dropSrc].attrs.hidden = true;
+    var dropDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Rain drops', rainRig, dropSrc, 'randomDistribution', {
+      'generator.count': nDrops0,
+      'generator.size': Math.min(W, Hh) * 0.8,
+      'generator.seed': seed + 3,
+      'generator.stagger': 0.5
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Rain drop phase', dropDup,
+      -Math.round(c.comp.fps * 5), 0, dropDup, 'shapeTimeOffset');
+    V.animate(c, dropSrc, function (e, f) {
+      var t = clk.absTime(f), per = 5, u = wrap(t, per) / per, u0 = 0.6;
+      var sc = 0.65 + 0.35 * cl(u / u0);
+      var y = u >= u0 ? E.inQuad((u - u0) / (1 - u0)) * Hh * 1.15 : 0;
+      if (y - r0 > Hh) return { alpha: 0 };
+      return { 'position.y': -y, 'scale.x': sc, 'scale.y': sc, alpha: 0.9 * cl(u / 0.08) };
+    });
+    return;
+  }
   for (var i = 0; i < nRain; i++) {
     (function (idx) {
       var v = Hh * mix(1.3, 2.1, N.random(seed, idx, 1)), L = Hh * mix(0.03, 0.09, N.random(seed, idx, 2));
@@ -937,6 +986,39 @@ register('snowLayers', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, U = Math.min(W, Hh);
   var clk = H.bgClock(c, 'snowLayers'), seed = H.p(P, 'seed', 1), wind = H.p(P, 'wind', 0.15);
   var col = H.lum(c.sc.bg) < 0.88 ? H.mixHex(c.sc.bg, '#FFFFFF', 0.92) : H.layC(c.sc, 0.35);
+  if (useDup(c)) {
+    /* One flake per depth layer + randomDistribution placement, a Random Behaviour for
+       radius, an Oscillator for the wind sway and a Stagger for the fall phase. */
+    [[24, 0.0045, 0.05, 0.012, 0.5], [16, 0.009, 0.09, 0.02, 0.6], [8, 0.018, 0.16, 0.035, 0.35]].forEach(function (sp, l) {
+      var cnt = sp[0], sz = sp[1], v = sp[2], sw = sp[3], aB = sp[4];
+      var vy = Hh * v, vx = vy * wind;
+      var rig = c.graph.add('null', c.cut.id + ' / Snow rig ' + l, c.parent, c.cut.start, c.cut.end, {});
+      var src = C.shape(c.graph, c.cut, c.cut.id + ' / Snow source ' + l, rig,
+        G.ellipse(0, 0, U * sz, U * sz), { fill: col, alpha: 1 });
+      c.graph.byId[src].attrs.hidden = true;
+      var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Snow ' + l, rig, src, 'randomDistribution', {
+        'generator.count': cnt,
+        'generator.size': Math.max(W, Hh) * 1.05,
+        'generator.seed': seed + l * 17,
+        'generator.stagger': 0.5
+      });
+      C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Snow radius ' + l, rig,
+        0.7, 1.3, seed + l, dup, 'shapeScale');
+      C.oscillator(c.graph, c.cut, c.cut.id + ' / Snow sway ' + l, rig,
+        { frequency: 0.9 / TAU, amplitude: U * sw }, src, 'position.x');
+      C.stagger(c.graph, c.cut, c.cut.id + ' / Snow fall phase ' + l, dup,
+        -Math.round(c.comp.fps * 2.2), 0, dup, 'shapeTimeOffset');
+      V.animate(c, src, function (e, f) {
+        var t = clk.absTime(f), q = clk.enter(f, 1.0);
+        var y = wrap(t * vy, Hh * 1.2) - Hh * 0.1;
+        return { 'position.y': Hh / 2 - y, alpha: aB * q };
+      });
+      V.animate(c, dup, function (e, f) {
+        return { 'position.x': wrap(clk.absTime(f) * vx, W * 1.1) - W * 0.05 - W / 2 };
+      });
+    });
+    return;
+  }
   [[24, 0.0045, 0.05, 0.012, 0.5], [16, 0.009, 0.09, 0.02, 0.6], [8, 0.018, 0.16, 0.035, 0.35]].forEach(function (sp, l) {
     var cnt = sp[0], sz = sp[1], v = sp[2], sw = sp[3], aB = sp[4];
     var vy = Hh * v, vx = vy * wind;

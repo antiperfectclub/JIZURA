@@ -282,6 +282,29 @@ register('xpHorizonLines', function (c) {
     return { 'position.y': Hh / 2 - y0, 'scale.x': Math.max(0.01, q), alpha: 0.22 * q };
   });
   var n = 9;
+  if (useDup(c)) {
+    /* One hidden rule per side + linearDistribution, with one Stagger shapeTimeOffset reading
+       the same depth track at different phases: 18 layers collapse to 2 Duplicators. */
+    [-1, 1].forEach(function (side) {
+      var ruleSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Depth rule source ' + side, c.parent,
+        G.rect(-W / 2, -U * 0.005, W, U * 0.01), { fill: c.sc.fg, alpha: 1 });
+      c.graph.byId[ruleSrc].attrs.hidden = true;
+      var ruleDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Depth rules ' + side, c.parent, ruleSrc,
+        'linearDistribution', { 'generator.count': n, 'generator.size': 0, 'generator.direction': 0 });
+      C.stagger(c.graph, c.cut, c.cut.id + ' / Depth phase ' + side, ruleDup,
+        0, Math.round(((n - 1) / n) / spd * c.comp.fps), ruleDup, 'shapeTimeOffset');
+      V.animate(c, ruleSrc, function (e, f) {
+        var t = clk.absTime(f), q = clk.enter(f, 0.6), p = wrap(t * spd, 1);
+        var y0 = Hh * (cyF + 0.04 * Math.sin(t * 0.19)), d = Hh * 0.66 * Math.pow(p, 2.3);
+        return {
+          'position.y': Hh / 2 - (y0 + side * d),
+          'scale.y': Math.max(0.15, p),
+          alpha: k * Math.min(1, p * 4) * (1 - H.smoothstep(0.8, 1, p)) * q
+        };
+      });
+    });
+    return;
+  }
   for (var i = 0; i < n; i++) {
     (function (idx) {
       [-1, 1].forEach(function (side) {

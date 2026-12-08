@@ -185,6 +185,25 @@ register('bigStripes', 'src/11p_looks.js', function (c) {
   var ang = H.p(P, 'ang', 45), per = U * H.p(P, 'w', 0.08) * 2, spd = H.p(P, 'spd', 0.05);
   var fillF = H.p(P, 'fill', 0.5), k = H.p(P, 'k', 0.06), R = Math.hypot(W, Hh) / 2 + per * 2;
   var rig = c.graph.add('null', c.cut.id + ' / Big stripes rig', c.parent, c.cut.start, c.cut.end, { rotation: -ang });
+  var x0 = -R - per, n = Math.ceil((2 * R + 2 * per) / per);
+  if (useDup(c)) {
+    /* One stripe + linearDistribution instead of a packed rect list; the whole row still
+       scrolls from the Duplicator, so the seamless wrap is preserved. */
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Big stripe source', rig,
+      G.rect(0, -R, Math.max(1, per * fillF), R * 2), { fill: H.layC(c.sc, k), alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Big stripes', rig, src, 'linearDistribution', {
+      'generator.count': n,
+      'generator.size': (n - 1) * per,
+      'generator.direction': 0,
+      position: [x0 + (n - 1) * per / 2, 0]
+    });
+    V.animate(c, dup, function (e, f) {
+      var t = clk.absTime(f), q = E.outExpo(clk.time(f) / 0.5);
+      return { 'position.x': x0 + (n - 1) * per / 2 + wrap(t * U * spd, per), alpha: q };
+    });
+    return;
+  }
   var cmds = [];
   for (var x = -R - per; x < R + per; x += per) {
     cmds = cmds.concat(G.rect(x, -R, per * fillF, R * 2));
@@ -222,10 +241,33 @@ register('gradientSweep', 'src/11p_looks.js', function (c) {
   var L = Math.hypot(W, Hh), k = H.p(P, 'k', 0.2), cKey = P.c || 'accent';
   var col = H.mixHex(c.sc.bg, c.sc[cKey] || c.sc.accent, k), a0 = H.p(P, 'a0', 0), spd = H.p(P, 'spd', 0.35);
   var rig = c.graph.add('null', c.cut.id + ' / Gradient sweep rig', c.parent, c.cut.start, c.cut.end, {});
+  var bands = 9;
+  if (useDup(c)) {
+    /* One band + linearDistribution (all copies at the centre) with Staggers for the
+       per-band width and opacity ramp; the rig carries the shared sway and enter fade. */
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Sweep band source', rig,
+      G.rect(-L * 0.6, -L * 0.7, L * 1.2, L * 1.4), { fill: col, alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Sweep bands', rig, src, 'linearDistribution', {
+      'generator.count': bands,
+      'generator.size': 0,
+      'generator.direction': 0
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Sweep band width', dup, 0.4, 1, dup, 'shapeScale.x');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Sweep band opacity', dup, 0.08, 0.3, dup, 'shapeOpacity');
+    V.animate(c, rig, function (e, f) {
+      var t = clk.absTime(f), q = clk.enter(f, 0.6);
+      return { rotation: -(a0 / DEG + t * 0.12 / DEG), alpha: q };
+    });
+    V.animate(c, dup, function (e, f) {
+      var p = 0.32 * Math.sin(clk.absTime(f) * spd);
+      return { 'position.x': p * L * 0.7 };
+    });
+    return;
+  }
   V.animate(c, rig, function (e, f) {
     return { rotation: -(a0 / DEG + clk.absTime(f) * 0.12 / DEG) };
   });
-  var bands = 9;
   for (var i = 0; i < bands; i++) {
     (function (idx) {
       var u = (idx + 0.5) / bands;
@@ -347,6 +389,50 @@ register('scanBars', 'src/11p_looks.js', function (c) {
   var clk = H.bgClock(c, 'scanBars');
   var seed = H.p(P, 'seed', 1), n = Math.max(1, Math.round(H.p(P, 'n', 2)));
   var spd = H.p(P, 'spd', 0.08), k = H.p(P, 'k', 0.06);
+  if (useDup(c)) {
+    /* 1 slice + a 5-step linearDistribution stack, then one more linearDistribution for the
+       n bars and one for the hairlines; Stagger carries the per-slice opacity ramp and the
+       per-bar phase instead of n*6 layers. */
+    var slices = 5, barH = Hh * 0.18, fh = barH / slices;
+    var slice = C.shape(c.graph, c.cut, c.cut.id + ' / Scan slice source', c.parent,
+      G.rect(-W / 2, -fh / 2, W, fh), { fill: c.sc.fg, alpha: 1 });
+    c.graph.byId[slice].attrs.hidden = true;
+    var stack = C.duplicator(c.graph, c.cut, c.cut.id + ' / Scan slices', c.parent, slice, 'linearDistribution', {
+      'generator.count': slices,
+      'generator.size': (slices - 1) * fh,
+      'generator.direction': 1,
+      position: [0, -barH / 2]
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Scan slice opacity', stack, k * 0.1, k * 0.9, stack, 'shapeOpacity');
+    var bars = C.duplicator(c.graph, c.cut, c.cut.id + ' / Scan bars', c.parent, stack, 'linearDistribution', {
+      'generator.count': n,
+      'generator.size': 0,
+      'generator.direction': 0
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Scan bar phase', bars,
+      -Math.round(c.comp.fps * 0.6), 0, bars, 'shapeTimeOffset');
+    V.animate(c, bars, function (e, f) {
+      var y = wrap(clk.absTime(f) * Hh * spd, Hh * 1.5) - Hh * 0.3;
+      return { 'position.y': Hh / 2 - y, alpha: clk.enter(f, 0.5) };
+    });
+    var hairSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Scan hairline source', c.parent,
+      G.rect(-W / 2, -Math.max(1.5, Hh * 0.002) / 2, W, Math.max(1.5, Hh * 0.002)),
+      { fill: c.sc.fg, alpha: cl(k * 1.6) });
+    c.graph.byId[hairSrc].attrs.hidden = true;
+    var hairs = C.duplicator(c.graph, c.cut, c.cut.id + ' / Scan hairlines', c.parent, hairSrc, 'linearDistribution', {
+      'generator.count': n,
+      'generator.size': 0,
+      'generator.direction': 0,
+      position: [0, -barH * 0.86]
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Scan hairline phase', hairs,
+      -Math.round(c.comp.fps * 0.6), 0, hairs, 'shapeTimeOffset');
+    V.animate(c, hairs, function (e, f) {
+      var y = wrap(clk.absTime(f) * Hh * spd, Hh * 1.5) - Hh * 0.3;
+      return { 'position.y': Hh / 2 - y, alpha: cl(k * 1.6) * clk.enter(f, 0.5) };
+    });
+    return;
+  }
   for (var i = 0; i < n; i++) {
     (function (idx) {
       var h = Hh * (0.12 + 0.12 * N.random(seed, idx, 1));
@@ -381,7 +467,48 @@ register('dotGrid', 'src/11p_looks.js', function (c) {
   var clk = H.bgClock(c, 'dotGrid');
   var seed = H.p(P, 'seed', 1), sp = Math.max(U * H.p(P, 'sp', 0.055), Math.sqrt(W * Hh / 550));
   var r = Math.max(1.5, U * 0.0036), k = H.p(P, 'k', 0.25), plus = P.plus !== false;
-  var cols = Math.ceil(W / sp) + 2, rows = Math.ceil(Hh / sp) + 2, cmds = [], accList = [];
+  var cols = Math.ceil(W / sp) + 2, rows = Math.ceil(Hh / sp) + 2;
+  if (useDup(c)) {
+    /* One dot + one plus source, each placed by a two-pass linearDistribution grid, plus a
+       randomDistribution accent field with Color Array and an Oscillator twinkle. */
+    var rig = c.graph.add('null', c.cut.id + ' / Dot grid rig', c.parent, c.cut.start, c.cut.end, {});
+    var dot = C.shape(c.graph, c.cut, c.cut.id + ' / Dot source', rig,
+      G.ellipse(0, 0, r, r), { fill: H.layC(c.sc, k), alpha: 1 });
+    c.graph.byId[dot].attrs.hidden = true;
+    C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / Dot grid', rig, dot, cols, rows, sp, sp, {
+      position: [-W / 2 - sp + (cols - 1) * sp / 2, -Hh / 2 - sp + (rows - 1) * sp / 2]
+    });
+    if (plus) {
+      var nc = Math.floor(cols / 4) + 1, nr = Math.floor(rows / 4) + 1;
+      var plusSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Dot plus source', rig,
+        G.rect(-r * 3, -r * 0.5, r * 6, r).concat(G.rect(-r * 0.5, -r * 3, r, r * 6)),
+        { fill: H.layC(c.sc, k), alpha: 1 });
+      c.graph.byId[plusSrc].attrs.hidden = true;
+      C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / Dot plus grid', rig, plusSrc, nc, nr, sp * 4, sp * 4, {
+        position: [-W / 2 + (nc - 1) * sp * 2, (nr - 1) * sp * 2]
+      });
+    }
+    var accSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Dot accent source', rig,
+      G.ellipse(0, 0, r * 2, r * 2), { fill: H.tintC(c.sc, 0.55), alpha: 1 });
+    c.graph.byId[accSrc].attrs.hidden = true;
+    var acc = C.duplicator(c.graph, c.cut, c.cut.id + ' / Dot accents', rig, accSrc, 'randomDistribution', {
+      'generator.count': 14,
+      'generator.size': Math.min(W, Hh) * 0.9,
+      'generator.seed': seed,
+      'generator.stagger': 0.5
+    });
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Dot accent palette', rig,
+      [H.tintC(c.sc, 0.55), c.sc.accent, c.sc.accent2], acc, 'colors');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Dot accent twinkle', rig,
+      { frequency: 0.5, amplitude: 0.5, offset: 0.5 }, acc, 'shapeOpacity');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Dot accent phase', acc, -12, 0, acc, 'shapeTimeOffset');
+    V.animate(c, rig, function (e, f) {
+      var t = clk.absTime(f), q = clk.enter(f, 0.5);
+      return { 'position.x': wrap(t * 0.15 * sp, sp) - sp, 'position.y': -(wrap(t * 0.08 * sp, sp) - sp), alpha: q };
+    });
+    return;
+  }
+  var cmds = [], accList = [];
   for (var j = -1; j <= rows; j++) {
     for (var i = -1; i <= cols; i++) {
       var x = i * sp - W / 2, y = Hh / 2 - j * sp;
@@ -429,10 +556,25 @@ register('retroGrid', 'src/11p_looks.js', function (c) {
     }
   }
   /* horizon glow bands + horizon rule */
-  for (var b = 0; b < 4; b++) {
-    var bh = Hh * 0.025 * (4 - b);
-    var hb = H.rect(c, 'Retro horizon glow ' + b, 0, yh - bh, W, bh, { fill: col, alpha: 0.08 });
-    V.animate(c, hb, function (e, f) { return { alpha: 0.08 * clk.enter(f, 0.6) }; });
+  if (useDup(c)) {
+    /* One glow band + linearDistribution across the four stacked bands. */
+    var bh0 = Hh * 0.025;
+    var gSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Retro horizon glow source', c.parent,
+      G.rect(-W / 2, -bh0 / 2, W, bh0), { fill: col, alpha: 0.08 });
+    c.graph.byId[gSrc].attrs.hidden = true;
+    var gDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Retro horizon glow', c.parent, gSrc, 'linearDistribution', {
+      'generator.count': 4,
+      'generator.size': 3 * bh0,
+      'generator.direction': 1,
+      position: [0, Hh / 2 - yh + 2 * bh0]
+    });
+    V.animate(c, gDup, function (e, f) { return { alpha: clk.enter(f, 0.6) }; });
+  } else {
+    for (var b = 0; b < 4; b++) {
+      var bh = Hh * 0.025 * (4 - b);
+      var hb = H.rect(c, 'Retro horizon glow ' + b, 0, yh - bh, W, bh, { fill: col, alpha: 0.08 });
+      V.animate(c, hb, function (e, f) { return { alpha: 0.08 * clk.enter(f, 0.6) }; });
+    }
   }
   var hl = H.rect(c, 'Retro horizon line', 0, yh - 1, W, 2, { fill: col, alpha: 0.8 });
   V.animate(c, hl, function (e, f) { return { alpha: 0.8 * clk.enter(f, 0.6) }; });
@@ -449,6 +591,26 @@ register('retroGrid', 'src/11p_looks.js', function (c) {
 
   /* scrolling horizontal perspective bars */
   var nH = 14, lw = Math.max(1.5, U * 0.0025);
+  if (useDup(c)) {
+    /* One rule + linearDistribution + opacity Stagger; the perspective spacing is averaged
+       and the whole row scrolls as one Duplicator instead of 14 independent layers. */
+    var rSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Retro floor rule source', c.parent,
+      G.rect(-W / 2, -lw / 2, W, lw), { fill: col, alpha: 1 });
+    c.graph.byId[rSrc].attrs.hidden = true;
+    var rDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Retro floor rules', c.parent, rSrc, 'linearDistribution', {
+      'generator.count': nH,
+      'generator.size': (Hh - yh) * 0.84,
+      'generator.direction': 1,
+      position: [0, Hh / 2 - (yh + (Hh - yh) * 0.482)]
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Retro floor depth', rDup, 0.25, 0.95, rDup, 'shapeOpacity');
+    V.animate(c, rDup, function (e, f) {
+      var ph = wrap(clk.absTime(f) * spd, 1), q = clk.enter(f, 0.6);
+      var step = (Hh - yh) * 0.025;
+      return { 'position.y': Hh / 2 - (yh + (Hh - yh) * 0.482) - wrap(ph * step, step), alpha: q };
+    });
+    return;
+  }
   for (var j = 0; j < nH; j++) {
     (function (idx) {
       var bar = C.shape(c.graph, c.cut, c.cut.id + ' / Retro floor rule ' + idx, c.parent,
@@ -471,6 +633,33 @@ register('bokehBg', 'src/11p_looks.js', function (c) {
   var clk = H.bgClock(c, 'bokehBg');
   var seed = H.p(P, 'seed', 1), n = Math.min(18, Math.max(6, Math.round(H.p(P, 'n', 14)))), k = H.p(P, 'k', 0.2);
   var dk = H.dark(c.sc.bg), cols = [c.sc.accent, c.sc.accent2, c.sc.fg, c.sc.ghostA, c.sc.ghostB];
+  if (useDup(c)) {
+    /* One bubble (fill + rim in a single editable shape) + randomDistribution for placement,
+       randomBehaviour for radius, Color Array for the palette and an Oscillator twinkle. */
+    var rig = c.graph.add('null', c.cut.id + ' / Bokeh rig', c.parent, c.cut.start, c.cut.end, {});
+    var rBase = U * 0.0825;
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Bokeh source', rig,
+      G.ellipse(0, 0, rBase, rBase),
+      { fill: cols[0], stroke: cols[0], width: Math.max(2, rBase * 0.14), alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Bokeh', rig, src, 'randomDistribution', {
+      'generator.count': n,
+      'generator.size': Math.max(W, Hh) * 0.9,
+      'generator.seed': seed,
+      'generator.stagger': 0.5
+    });
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Bokeh radius', rig, 0.55, 1.45, seed, dup, 'shapeScale');
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Bokeh palette', rig, cols, dup, 'colors');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Bokeh twinkle', rig,
+      { frequency: 0.18, amplitude: 0.25, offset: 0.75 }, dup, 'shapeOpacity');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Bokeh sway', rig,
+      { frequency: 0.4 / TAU, amplitude: U * 0.015 }, rig, 'position.x');
+    V.animate(c, rig, function (e, f) {
+      var t = clk.absTime(f), q = clk.enter(f, 0.8);
+      return { 'position.y': t * U * 0.012, alpha: q };
+    });
+    return;
+  }
   for (var i = 0; i < n; i++) {
     (function (idx) {
       var r = U * mix(0.035, 0.13, N.random(seed, idx, 1));
@@ -503,6 +692,31 @@ register('particlesBg', 'src/11p_looks.js', function (c) {
   var clk = H.bgClock(c, 'particlesBg');
   var seed = H.p(P, 'seed', 1), k = H.p(P, 'k', 0.48), sq = !!P.sq;
   var n = Math.min(64, Math.max(20, Math.round(H.p(P, 'n', 60) * 0.65)));
+  if (useDup(c)) {
+    /* One particle + randomDistribution for placement, Color Array for the pale/accent mix,
+       an Oscillator for the lateral sway and a slow rise on the shared rig. */
+    var rig = c.graph.add('null', c.cut.id + ' / Particles rig', c.parent, c.cut.start, c.cut.end, {});
+    var sz0 = U * 0.005;
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Particle source', rig,
+      sq ? G.rect(-sz0, -sz0, sz0 * 2, sz0 * 2) : G.ellipse(0, 0, sz0, sz0),
+      { fill: H.layC(c.sc, 0.6), alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Particles', rig, src, 'randomDistribution', {
+      'generator.count': n,
+      'generator.size': Math.max(W, Hh) * 1.05,
+      'generator.seed': seed,
+      'generator.stagger': 0.5
+    });
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Particle palette', rig,
+      [H.layC(c.sc, 0.6), c.sc.accent], dup, 'colors');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Particle sway', rig,
+      { frequency: 0.8 / TAU, amplitude: U * 0.02 }, rig, 'position.x');
+    V.animate(c, rig, function (e, f) {
+      var t = clk.absTime(f), q = clk.enter(f, 0.6);
+      return { 'position.y': t * Hh * 0.09, alpha: q };
+    });
+    return;
+  }
   for (var i = 0; i < n; i++) {
     (function (idx) {
       var v = Hh * mix(0.04, 0.14, N.random(seed, idx, 1));
@@ -562,6 +776,32 @@ register('polka', 'src/11p_looks.js', function (c) {
   var clk = H.bgClock(c, 'polka');
   var sp = Math.max(U * H.p(P, 'sp', 0.13), 24), r = sp * H.p(P, 'r', 0.25), rh = sp * 0.866;
   var k = H.p(P, 'k', 0.07), col = P.acc ? H.tintC(c.sc, k * 1.8) : H.layC(c.sc, k);
+  if (useDup(c)) {
+    /* One dot + two interleaved linearDistribution grids reproduce the staggered rows
+       without gridDistribution's unverified attribute names. */
+    var rig = c.graph.add('null', c.cut.id + ' / Polka rig', c.parent, c.cut.start, c.cut.end, {});
+    var colsN = Math.ceil((W + 4 * sp) / sp), rowsN = Math.ceil((Hh + 4 * rh) / rh);
+    var evenRows = Math.ceil(rowsN / 2), oddRows = Math.floor(rowsN / 2);
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Polka dot source', rig,
+      G.ellipse(0, 0, r, r), { fill: col, alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    var cx0 = -W / 2 - 2 * sp + (colsN - 1) * sp / 2;
+    C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / Polka even rows', rig, src, colsN, evenRows, sp, rh * 2, {
+      position: [cx0, 0]
+    });
+    C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / Polka odd rows', rig, src, colsN, oddRows, sp, rh * 2, {
+      position: [cx0 + sp / 2, rh]
+    });
+    V.animate(c, rig, function (e, f) {
+      var t = clk.absTime(f), q = E.outBack(clk.time(f) / 0.45, 1.5);
+      return {
+        'position.x': wrap(t * sp * 0.25, sp) - sp,
+        'position.y': -(wrap(t * sp * 0.15, rh * 2) - rh * 2),
+        alpha: q
+      };
+    });
+    return;
+  }
   var cmds = [], j = 0;
   for (var y = -rh * 2; y < Hh + rh * 2; y += rh, j++) {
     for (var x = -sp * 2 + (j & 1) * sp / 2; x < W + sp * 2; x += sp) {
