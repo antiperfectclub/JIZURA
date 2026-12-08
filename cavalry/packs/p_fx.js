@@ -25,6 +25,13 @@ function span(c) {
   return { f0: f0, f1: f1, dur: dur, amp: amp, sc: sc, glitch: glitchScale, seed: seed, W: c.comp.width, H: c.comp.height, u: Math.min(c.comp.width, c.comp.height) / 1080 };
 }
 
+/* Native branches need both the Duplicator and Sub-Mesh paths available; otherwise every
+   recipe keeps its original per-instance loop. */
+function useDup(c) {
+  var hp = c.options && c.options.hostProfile;
+  return !hp || (hp.duplicator !== false && hp.subMesh !== false);
+}
+
 function reg(key, fn, diffs) {
   N.register('fx', key, {
     source: 'ae/p_fx1.jsx, ae/p_fx2.jsx, ae/p_x2_fx.jsx / fx:' + key,
@@ -112,6 +119,31 @@ reg('strobe', function (c, s) {
 reg('slice', function (c, s) {
   var cut = { start: s.f0, end: s.f1 };
   var count = 5;
+  if (useDup(c)) {
+    /* One full-height strip + randomDistribution for the scattered heights, a height
+       Stagger, a palette Color Array and a short time-offset Stagger decorrelating the
+       horizontal glitch jitter; the five hand-built strips stay as the fallback. */
+    var rig = c.graph.add('null', 'FX Slice rig @' + s.f0, c.parent, s.f0, s.f1, {});
+    var src = C.shape(c.graph, cut, 'FX Slice source @' + s.f0, rig,
+      G.rect(-s.W * 0.95, -s.H / 2, s.W * 1.9, s.H), { fill: s.sc.accent, alpha: 0.45 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, cut, 'FX Slice @' + s.f0, rig, src, 'randomDistribution', {
+      'generator.count': count,
+      'generator.size': s.H * 0.85,
+      'generator.seed': s.seed,
+      'generator.stagger': 0.5
+    });
+    C.colorArray(c.graph, cut, 'FX Slice palette @' + s.f0, rig,
+      [s.sc.accent, s.sc.accent2 || s.sc.fg], dup, 'colors');
+    C.stagger(c.graph, cut, 'FX Slice height @' + s.f0, rig, 0.02, 0.1, dup, 'shapeScale.y');
+    C.stagger(c.graph, cut, 'FX Slice phase @' + s.f0, rig,
+      0, Math.max(1, Math.round((s.f1 - s.f0) * 0.4)), dup, 'shapeTimeOffset');
+    C.sample(c.graph, src, s.f0, s.f1, function (f) {
+      var dx = (N.random(s.seed, f, 0, 5) * 2 - 1) * s.W * 0.06 * s.amp * (0.4 + 0.6 * s.glitch);
+      return { 'position.x': dx, alpha: 0.45 * cl(s.amp) };
+    });
+    return [];
+  }
   var ids = [];
   for (var i = 0; i < count; i++) {
     var h = Math.max(8, s.H * (0.02 + 0.08 * N.random(s.seed, i, 3)));
@@ -125,7 +157,7 @@ reg('slice', function (c, s) {
     ids.push(id);
   }
   return ids;
-});
+}, ['Glitch slices use one randomDistribution Duplicator with height/phase Staggers and a Color Array; the five independent strips remain when hostProfile disables the Duplicator or Sub-Mesh.']);
 
 ['block', 'mosaic', 'macroBlock', 'pixelDrift', 'pixelSort', 'tileShift'].forEach(function (key) {
   reg(key, function (c, s) {

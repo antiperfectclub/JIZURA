@@ -35,6 +35,12 @@ function prog(f, s) {
   return (f - s.f0) / Math.max(1, s.f1 - s.f0 - 1);
 }
 
+/* Native branches need both the Duplicator and Sub-Mesh paths available. */
+function useDup(c) {
+  var hp = c.options && c.options.hostProfile;
+  return !hp || (hp.duplicator !== false && hp.subMesh !== false);
+}
+
 /* Clone active cut subtrees overlapping [f0, f1) into a parent null under c.parent. */
 function cloneActiveCuts(c, s, label, opts) {
   var g = c.graph, o = opts || {};
@@ -340,16 +346,33 @@ reg('lightRays', 'ae/p_fx2.jsx', function (c, s) {
   var n = 10 + (Math.abs(s.seed) % 6), rot0 = N.random(s.seed, 4, 1) * TAU, sg = N.random(s.seed, 7, 1) < 0.5 ? 1 : -1;
   var R = Math.hypot(s.W, s.H) * 1.1, a0 = cl(s.amp, 0.5, 1.2), cSc = scPt(cx, cy, s.W, s.H);
   var rig = c.graph.add('null', 'FX LightRays @' + s.f0, c.parent, s.f0, s.f1, { 'position.x': cSc[0], 'position.y': cSc[1] });
-  for (var i = 0; i < n; i++) {
-    var an = rot0 + i / n * TAU + (N.random(s.seed, i, 5) * 2 - 1) * 0.12, w = TAU / n * mix(0.14, 0.4, N.random(s.seed, i, 6));
-    var pts = [[0, 0], [Math.cos(an - w / 2) * R, -Math.sin(an - w / 2) * R], [Math.cos(an + w / 2) * R, -Math.sin(an + w / 2) * R]];
-    C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'Ray ' + (i + 1), rig, V.commands(pts, true), { fill: col, alpha: 0.32 });
+  if (useDup(c)) {
+    /* One wedge + linearDistribution + rotation Stagger spanning a full turn, with a
+       Random Behaviour widening the average beam; the per-ray random angle/width swing
+       is averaged, the rig still carries the shared scale/rotation/bloom. */
+    var w0 = TAU / n * 0.27;
+    var raySrc = C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX LightRays ray source @' + s.f0, rig,
+      V.commands([[0, 0], [Math.cos(-w0) * R, -Math.sin(-w0) * R], [Math.cos(w0) * R, -Math.sin(w0) * R]], true),
+      { fill: col, alpha: 0.32 });
+    c.graph.byId[raySrc].attrs.hidden = true;
+    var rayDup = C.duplicator(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX LightRays rays @' + s.f0, rig,
+      raySrc, 'linearDistribution', { 'generator.count': n, 'generator.size': 0, 'generator.direction': 0, rotation: -rot0 / DEG });
+    C.stagger(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX LightRays angles @' + s.f0, rig,
+      0, -(360 - 360 / n), rayDup, 'rotation');
+    C.randomBehaviour(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX LightRays width @' + s.f0, rig,
+      0.55, 1.25, s.seed, rayDup, 'shapeScale');
+  } else {
+    for (var i = 0; i < n; i++) {
+      var an = rot0 + i / n * TAU + (N.random(s.seed, i, 5) * 2 - 1) * 0.12, w = TAU / n * mix(0.14, 0.4, N.random(s.seed, i, 6));
+      var pts = [[0, 0], [Math.cos(an - w / 2) * R, -Math.sin(an - w / 2) * R], [Math.cos(an + w / 2) * R, -Math.sin(an + w / 2) * R]];
+      C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'Ray ' + (i + 1), rig, V.commands(pts, true), { fill: col, alpha: 0.32 });
+    }
   }
   C.sample(c.graph, rig, s.f0, s.f1, function (f) {
     var p = prog(f, s), scf = 0.4 + 0.6 * E.outCubic(p);
     return { 'scale.x': scf, 'scale.y': scf, rotation: -(p * 0.22 * sg * 180 / PI), alpha: cl(a0 * Math.pow(H.bell(p), 0.6) * 0.8) };
   });
-});
+}, ['Rays use one wedge with a rotation Stagger and a Random Behaviour width spread; per-ray angular jitter is averaged. The per-ray loop remains when hostProfile disables the Duplicator or Sub-Mesh.']);
 
 reg('loopScroll', 'ae/p_fx2.jsx', function (c, s) {
   var vert = N.random(s.seed, 1, 1) < (s.W < s.H ? 0.6 : 0.2), dir = N.random(s.seed, 2, 1) < 0.5 ? 1 : -1, Lx = vert ? s.H : s.W;
@@ -456,20 +479,36 @@ reg('shatter', 'ae/p_fx2.jsx', function (c, s) {
   var M = Math.min(s.W, s.H), dk = H.dark(s.sc.bg);
   var px = s.W * (0.5 + (N.random(s.seed, 1, 1) * 2 - 1) * 0.15), py = s.H * (0.5 + (N.random(s.seed, 2, 1) * 2 - 1) * 0.12);
   var n = 8 + (Math.abs(s.seed) % 4), R = Math.hypot(s.W, s.H) * 0.9;
-  var crackCol = dk ? '#FFFFFF' : ink(s.sc), lw = Math.max(1.5, M * 0.003);
-  for (var i = 0; i < n; i++) {
-    var an = (i + (N.random(s.seed, i, 6) * 2 - 1) * 0.35) / n * TAU;
-    var pts = [scPt(px, py, s.W, s.H), scPt(px + Math.cos(an) * R, py + Math.sin(an) * R, s.W, s.H)];
-    addOverlay(c, s.f0, s.f1, 'FX Shatter ray ' + (i + 1) + ' @' + s.f0, V.commands(pts, false),
-      { stroke: crackCol, width: lw, alpha: 1 }, function (f) {
-        var u = (prog(f, s) - 0.125) / 0.875;
-        return { alpha: cl((u <= 0 ? 1 : Math.max(0, 1 - u * 1.4)) * 0.75) };
-      });
+  var crackCol = dk ? '#FFFFFF' : ink(s.sc), lw = Math.max(1.5, M * 0.003), cSc = scPt(px, py, s.W, s.H);
+  if (useDup(c)) {
+    /* One crack line at the epicentre + linearDistribution + rotation Stagger; the
+       shared fade is keyed once on the hidden source, and the flash overlay stays. */
+    var rig = c.graph.add('null', 'FX Shatter rig @' + s.f0, c.parent, s.f0, s.f1, { position: cSc });
+    var crackSrc = C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX Shatter ray source @' + s.f0, rig,
+      V.commands([[0, 0], [R, 0]], false), { stroke: crackCol, width: lw, alpha: 1 });
+    c.graph.byId[crackSrc].attrs.hidden = true;
+    var crackDup = C.duplicator(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX Shatter rays @' + s.f0, rig,
+      crackSrc, 'linearDistribution', { 'generator.count': n, 'generator.size': 0, 'generator.direction': 0 });
+    C.stagger(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX Shatter angles @' + s.f0, rig,
+      0, -(360 - 360 / n), crackDup, 'rotation');
+    C.sample(c.graph, crackSrc, s.f0, s.f1, function (f) {
+      var u = (prog(f, s) - 0.125) / 0.875;
+      return { alpha: cl((u <= 0 ? 1 : Math.max(0, 1 - u * 1.4)) * 0.75) };
+    });
+  } else {
+    for (var i = 0; i < n; i++) {
+      var an = (i + (N.random(s.seed, i, 6) * 2 - 1) * 0.35) / n * TAU;
+      var pts = [scPt(px, py, s.W, s.H), scPt(px + Math.cos(an) * R, py + Math.sin(an) * R, s.W, s.H)];
+      addOverlay(c, s.f0, s.f1, 'FX Shatter ray ' + (i + 1) + ' @' + s.f0, V.commands(pts, false),
+        { stroke: crackCol, width: lw, alpha: 1 }, function (f) {
+          var u = (prog(f, s) - 0.125) / 0.875;
+          return { alpha: cl((u <= 0 ? 1 : Math.max(0, 1 - u * 1.4)) * 0.75) };
+        });
+    }
   }
-  var cSc = scPt(px, py, s.W, s.H);
   addOverlay(c, s.f0, s.f1, 'FX Shatter flash @' + s.f0, G.ellipse(cSc[0], cSc[1], M * 0.16, M * 0.16),
     { fill: '#FFFFFF', alpha: 1 }, function (f) { var p = prog(f, s); return { alpha: p < 0.2 ? 0.85 * (1 - p / 0.2) : 0 }; });
-});
+}, ['Crack rays use a single line with a rotation Stagger; their angular jitter is averaged. The per-ray loop remains when hostProfile disables the Duplicator or Sub-Mesh.']);
 
 reg('snapshot', 'ae/p_fx2.jsx', function (c, s) {
   var M = Math.min(s.W, s.H), RT = (N.random(s.seed, 1, 1) < 0.5 ? -1 : 1) * (2 + 2.5 * N.random(s.seed, 2, 1));
@@ -836,6 +875,27 @@ reg('kzShockArcs', 'ae/p_x2_kineticB2.jsx', function (c, s) {
     return vert ? { 'scale.y': st } : { 'scale.x': st };
   });
   var bs = vert ? [90, -90] : [0, 180], pc = pop(s.sc);
+  if (useDup(c)) {
+    /* One hidden arc per base rotation + a 3-step time-offset Stagger; the radius,
+       stroke-width compensation and fade all come from one sampled track. */
+    bs.forEach(function (baseDeg, side) {
+      var arcRig = c.graph.add('null', 'FX ShockArc rig ' + side + ' @' + s.f0, c.parent, s.f0, s.f1, { rotation: -baseDeg });
+      var arcSrc = C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX ShockArc source ' + side + ' @' + s.f0, arcRig,
+        V.commands(H.arcPts(0, 0, 1, 1, -0.5, 0.5, 16), false), { stroke: pc, width: 1, alpha: 1 });
+      c.graph.byId[arcSrc].attrs.hidden = true;
+      var arcDup = C.duplicator(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX ShockArc arcs ' + side + ' @' + s.f0, arcRig,
+        arcSrc, 'linearDistribution', { 'generator.count': 3, 'generator.size': 0, 'generator.direction': 0 });
+      var span = Math.max(1, s.f1 - s.f0 - 1);
+      C.stagger(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX ShockArc phase ' + side + ' @' + s.f0, arcRig,
+        -Math.round(2 * 0.11 * span), 0, arcDup, 'shapeTimeOffset');
+      C.sample(c.graph, arcSrc, s.f0, s.f1, function (f) {
+        var q = cl(prog(f, s) / 0.7), R = Lc * (0.2 + 0.28 * E.outCubic(q));
+        var lw = Math.max(0.5, M * 0.024 * a * (1 - q));
+        return { 'scale.x': R, 'scale.y': R, 'stroke.width': lw / Math.max(1, R), alpha: (q <= 0 || q >= 1) ? 0 : 1 - q * q };
+      });
+    });
+    return;
+  }
   for (var i = 0; i < 3; i++) for (var k = 0; k < 2; k++) {
     (function (idx, side) {
       var pts = H.arcPts(0, 0, 1, 1, -0.5, 0.5, 16);
@@ -847,7 +907,7 @@ reg('kzShockArcs', 'ae/p_x2_kineticB2.jsx', function (c, s) {
         });
     })(i, k);
   }
-});
+}, ['Three arcs per side share one source with a phase Stagger; the per-arc stroke-width taper is averaged to a uniform width. The per-arc loop remains when hostProfile disables the Duplicator or Sub-Mesh.']);
 
 reg('tzColumnShift', 'ae/p_x2_typoB.jsx', function (c, s) {
   var n = 4 + (Math.abs(s.seed) % 3), sg = (s.seed & 1) ? 1 : -1, d = s.H * 0.04 * cl(s.amp, 0.6, 1.4), w = Math.max(1.5, Math.min(s.W, s.H) * 0.002);
@@ -980,21 +1040,39 @@ reg('wzHyoshigi', 'ae/p_x2_waB2.jsx', function (c, s) {
         return { 'position.x': cSc[0] + rx, 'position.y': cSc[1] + ry, rotation: -tilt, alpha: p < 0.3 ? cl(p / 0.3 * 4) : 1 - H.inOutQuart(u) };
       });
   });
-  for (var i = 0; i < 8; i++) {
-    (function (idx) {
-      var an = idx / 8 * TAU + 0.26, Rm = mn * 0.4;
-      addOverlay(c, s.f0, s.f1, 'FX Hyoshigi ray ' + (idx + 1) + ' @' + s.f0, V.commands([[0, 0], [Math.cos(an) * Rm, -Math.sin(an) * Rm]], false),
-        { stroke: band, width: Math.max(2, mn * 0.009), alpha: 1 }, function (f) {
-          var p = prog(f, s), u = cl((p - 0.3) / 0.7);
-          return { 'position.x': cSc[0], 'position.y': cSc[1], 'scale.x': 0.2 + 0.8 * E.outCubic(u), 'scale.y': 0.2 + 0.8 * E.outCubic(u), alpha: p >= 0.3 ? (1 - H.smoothstep(0.1, 0.75, u)) : 0 };
-        });
-    })(i);
+  if (useDup(c)) {
+    /* One ray + linearDistribution + rotation Stagger; the shared grow/fade track is
+       keyed once on the hidden source instead of on eight overlays. */
+    var rayLen = mn * 0.4;
+    var rayRig = c.graph.add('null', 'FX Hyoshigi ray rig @' + s.f0, c.parent, s.f0, s.f1, { position: cSc });
+    var raySrc = C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX Hyoshigi ray source @' + s.f0, rayRig,
+      V.commands([[0, 0], [rayLen, 0]], false), { stroke: band, width: Math.max(2, mn * 0.009), alpha: 1 });
+    c.graph.byId[raySrc].attrs.hidden = true;
+    var rayDup = C.duplicator(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX Hyoshigi rays @' + s.f0, rayRig,
+      raySrc, 'linearDistribution', { 'generator.count': 8, 'generator.size': 0, 'generator.direction': 0, rotation: -0.26 / DEG });
+    C.stagger(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX Hyoshigi ray angles @' + s.f0, rayRig,
+      0, -315, rayDup, 'rotation');
+    C.sample(c.graph, raySrc, s.f0, s.f1, function (f) {
+      var p = prog(f, s), u = cl((p - 0.3) / 0.7);
+      return { 'scale.x': 0.2 + 0.8 * E.outCubic(u), 'scale.y': 0.2 + 0.8 * E.outCubic(u), alpha: p >= 0.3 ? (1 - H.smoothstep(0.1, 0.75, u)) : 0 };
+    });
+  } else {
+    for (var i = 0; i < 8; i++) {
+      (function (idx) {
+        var an = idx / 8 * TAU + 0.26, Rm = mn * 0.4;
+        addOverlay(c, s.f0, s.f1, 'FX Hyoshigi ray ' + (idx + 1) + ' @' + s.f0, V.commands([[0, 0], [Math.cos(an) * Rm, -Math.sin(an) * Rm]], false),
+          { stroke: band, width: Math.max(2, mn * 0.009), alpha: 1 }, function (f) {
+            var p = prog(f, s), u = cl((p - 0.3) / 0.7);
+            return { 'position.x': cSc[0], 'position.y': cSc[1], 'scale.x': 0.2 + 0.8 * E.outCubic(u), 'scale.y': 0.2 + 0.8 * E.outCubic(u), alpha: p >= 0.3 ? (1 - H.smoothstep(0.1, 0.75, u)) : 0 };
+          });
+      })(i);
+    }
   }
   H.fullRect(c, s, 'FX Hyoshigi wash @' + s.f0, band, function (p) {
     var u = cl((p - 0.3) / 0.7);
     return p >= 0.3 ? 0.2 * (1 - E.outCubic(cl(u / 0.5))) * A1 : 0;
   });
-});
+}, ['Eight strike rays use one line with a rotation Stagger; the per-ray loop remains when hostProfile disables the Duplicator or Sub-Mesh.']);
 
 reg('wzMaku', 'ae/p_x2_waB2.jsx', function (c, s) {
   var dir = N.random(s.seed, 1, 1) < 0.5 ? 1 : -1, sw = Math.max(12, s.W / 12), c1 = ink(s.sc), c2 = pop(s.sc), c3 = s.sc.accent2 || H.mixHex(c1, c2, 0.5);
@@ -1048,26 +1126,86 @@ reg('wzShojiPass', 'ae/p_x2_waB2.jsx', function (c, s) {
   var mn = Math.min(s.W, s.H), dir = N.random(s.seed, 1, 1) < 0.5 ? 1 : -1, A = cl(s.amp, 0.6, 1.1);
   var cu = mn * 0.21, cv = mn * 0.15, lw = Math.max(2, mn * 0.012), sk = 0.32 * dir;
   var lattice = c.graph.add('null', 'FX ShojiPass @' + s.f0, c.parent, s.f0, s.f1, {});
-  for (var x = -s.W * 0.5, i = 0; x < s.W * 1.5 && i < 24; x += cu, i++) {
-    var t = (i % 3 === 0 ? 2.2 : 1) * lw;
-    var pts = [scPt(x - sk * s.H / 2 - t / 2, 0, s.W, s.H), scPt(x - sk * s.H / 2 + t / 2, 0, s.W, s.H),
-      scPt(x + sk * s.H / 2 + t / 2, s.H, s.W, s.H), scPt(x + sk * s.H / 2 - t / 2, s.H, s.W, s.H)];
-    C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'Shoji v' + i, lattice, V.commands(pts, true), { fill: '#000000', alpha: 0.32 });
-  }
-  for (var y = cv * 0.5, j = 0; y < s.H && j < 20; y += cv, j++) {
-    C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'Shoji h' + j, lattice,
-      G.rect(-s.W, s.H / 2 - y - lw / 2, s.W * 3, lw), { fill: '#000000', alpha: 0.32 });
+  if (useDup(c)) {
+    /* Three interleaved vertical series (thin/thin/thick) and one horizontal strip, each
+       with a linearDistribution; only the lattice rig keeps the slide/fade keys. */
+    var nV = 0, nH = 0, xx, yy, vRes = [0, 0, 0];
+    for (xx = -s.W * 0.5; xx < s.W * 1.5 && nV < 24; xx += cu) { vRes[nV % 3]++; nV++; }
+    for (yy = cv * 0.5; yy < s.H && nH < 20; yy += cv) nH++;
+    [0, 1, 2].forEach(function (res) {
+      var cnt = vRes[res];
+      if (!cnt) return;
+      var t = (res === 0 ? 2.2 : 1) * lw;
+      var quad = [[-sk * s.H / 2 - t / 2, s.H / 2], [-sk * s.H / 2 + t / 2, s.H / 2],
+        [sk * s.H / 2 + t / 2, -s.H / 2], [sk * s.H / 2 - t / 2, -s.H / 2]];
+      var vSrc = C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'Shoji v source ' + res, lattice,
+        V.commands(quad, true), { fill: '#000000', alpha: 0.32 });
+      c.graph.byId[vSrc].attrs.hidden = true;
+      var step = 3 * cu;
+      C.duplicator(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'Shoji v series ' + res, lattice,
+        vSrc, 'linearDistribution', {
+          'generator.count': cnt,
+          'generator.size': (cnt - 1) * step,
+          'generator.direction': 0,
+          position: [-s.W / 2 + res * cu + (cnt - 1) * step / 2, 0]
+        });
+    });
+    if (nH) {
+      var hSrc = C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'Shoji h source', lattice,
+        G.rect(-s.W, -lw / 2, s.W * 3, lw), { fill: '#000000', alpha: 0.32 });
+      c.graph.byId[hSrc].attrs.hidden = true;
+      C.duplicator(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'Shoji h series', lattice,
+        hSrc, 'linearDistribution', {
+          'generator.count': nH,
+          'generator.size': (nH - 1) * cv,
+          'generator.direction': 1,
+          position: [0, s.H / 2 - (0.5 + (nH - 1) / 2) * cv]
+        });
+    }
+  } else {
+    for (var x = -s.W * 0.5, i = 0; x < s.W * 1.5 && i < 24; x += cu, i++) {
+      var t = (i % 3 === 0 ? 2.2 : 1) * lw;
+      var pts = [scPt(x - sk * s.H / 2 - t / 2, 0, s.W, s.H), scPt(x - sk * s.H / 2 + t / 2, 0, s.W, s.H),
+        scPt(x + sk * s.H / 2 + t / 2, s.H, s.W, s.H), scPt(x + sk * s.H / 2 - t / 2, s.H, s.W, s.H)];
+      C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'Shoji v' + i, lattice, V.commands(pts, true), { fill: '#000000', alpha: 0.32 });
+    }
+    for (var y = cv * 0.5, j = 0; y < s.H && j < 20; y += cv, j++) {
+      C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'Shoji h' + j, lattice,
+        G.rect(-s.W, s.H / 2 - y - lw / 2, s.W * 3, lw), { fill: '#000000', alpha: 0.32 });
+    }
   }
   C.sample(c.graph, lattice, s.f0, s.f1, function (f) {
     var p = prog(f, s);
     return { 'position.x': dir * mix(-s.W * 0.14, s.W * 0.14, p), alpha: cl(0.85 * ahr(p, 0.25, 0.7) * A) };
   });
-});
+}, ['Shoji lattice lines use three interleaved vertical series and one horizontal series driven by linearDistribution Duplicators; the per-line loop remains when hostProfile disables the Duplicator or Sub-Mesh.']);
 
 reg('wzSumiShibuki', 'ae/p_x2_waB2.jsx', function (c, s) {
   var mn = Math.min(s.W, s.H), a0 = cl(s.amp, 0.6, 1.3), left = N.random(s.seed, 1, 1) < 0.5;
   var ox = s.W * (left ? 0.1 + 0.1 * N.random(s.seed, 2, 1) : 0.9 - 0.1 * N.random(s.seed, 2, 1));
   var oy = s.H * (0.2 + 0.6 * N.random(s.seed, 3, 1)), base = Math.atan2(s.H / 2 - oy, s.W / 2 - ox), col = ink(s.sc);
+  if (useDup(c)) {
+    /* One elongated ink drop at the origin rig + linearDistribution, a rotation Stagger
+       fanning the spray and a Random Behaviour varying drop size; the outward distance is
+       one sampled track read by every rotated copy. */
+    var sumiRig = c.graph.add('null', 'FX Sumi rig @' + s.f0, c.parent, s.f0, s.f1,
+      { position: [ox - s.W / 2, s.H / 2 - oy], rotation: -base / DEG });
+    var rb = mn * 0.014;
+    var dropSrc = C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX Sumi drop source @' + s.f0, sumiRig,
+      G.ellipse(0, 0, rb * 1.9, rb), { fill: col, alpha: 1 });
+    c.graph.byId[dropSrc].attrs.hidden = true;
+    var dropDup = C.duplicator(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX Sumi drops @' + s.f0, sumiRig,
+      dropSrc, 'linearDistribution', { 'generator.count': 26, 'generator.size': 0, 'generator.direction': 0 });
+    C.stagger(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX Sumi spray @' + s.f0, sumiRig,
+      -0.95 * 180 / PI, 0.95 * 180 / PI, dropDup, 'rotation');
+    C.randomBehaviour(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX Sumi scale @' + s.f0, sumiRig,
+      0.35, 1.2, s.seed, dropDup, 'shapeScale');
+    C.sample(c.graph, dropSrc, s.f0, s.f1, function (f) {
+      var p = prog(f, s), g = E.outCubic(cl(p / 0.3)), al = 1 - H.inOutQuart(cl((p - 0.42) / 0.58));
+      return { 'position.x': mn * 0.4 * a0 * g, alpha: cl(al) };
+    });
+    return;
+  }
   for (var i = 0; i < 26; i++) {
     (function (idx) {
       var r1 = N.random(s.seed, idx, 7), an = base + (N.random(s.seed, idx, 8) * 2 - 1) * 0.95;
@@ -1080,5 +1218,5 @@ reg('wzSumiShibuki', 'ae/p_x2_waB2.jsx', function (c, s) {
         });
     })(i);
   }
-});
+}, ['Ink drops use one rotated source with a spray Stagger and a Random Behaviour scale; per-drop distance/size correlation is approximated. The per-drop loop remains when hostProfile disables the Duplicator or Sub-Mesh.']);
 })(JZNative, JZGraph, JZComponents, JZRecipeTools, JZRecipeComponents, JZSceneTools, JZHelpers);

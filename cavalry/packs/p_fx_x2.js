@@ -48,6 +48,12 @@ function shade(sc) {
 }
 function prog(f, s) { return (f - s.f0) / Math.max(1, s.f1 - s.f0 - 1); }
 
+/* Native branches need both the Duplicator and Sub-Mesh paths available. */
+function useDup(c) {
+  var hp = c.options && c.options.hostProfile;
+  return !hp || (hp.duplicator !== false && hp.subMesh !== false);
+}
+
 /* J.h / J.r / J.rs hash matching ae/p_x2_fx.jsx */
 function imul(a, b) { return Math.imul ? Math.imul(a, b) : ((a & 0xffff) * b + (((a >>> 16) * b & 0xffff) << 16)) | 0; }
 function xh(a, b, c, d, e) {
@@ -873,6 +879,52 @@ reg('xrRibbonTwist', function (c, s) {
 reg('xrScanBurst', function (c, s) {
   var sd = xS(s), AM = Math.min(1, s.amp), P0 = Math.max(4, s.H / 150), DR = xr(sd, 1) < 0.5 ? 1 : -1;
   var nBars = Math.min(24, Math.ceil(s.H / (s.H / 28)) + 2), hl = Math.max(1, s.H * 0.0015);
+  function burstAt(f) {
+    var p = prog(f, s), a = Math.pow(Math.max(0, 1 - p), 0.9) * AM;
+    var PP = P0 + (s.H / 8 - P0) * iq(p), th = PP * 0.5 * (0.35 + 0.65 * a), o = ((p * s.H * 0.35 * DR) % PP + PP) % PP;
+    return { p: p, a: a, PP: PP, th: th, o: o };
+  }
+  if (useDup(c)) {
+    /* Two hidden sources (dark bar + highlight line) with linearDistribution Duplicators.
+       The period grows over time, so the Duplicator position and generator.size are keyed
+       from one burstAt() sample instead of building 24 bar/light pairs. */
+    var barSrc = C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX ScanBurst bar source @' + s.f0, c.parent,
+      G.rect(-s.W / 2, -0.5, s.W, 1), { fill: s.sc.bg, alpha: 1 });
+    c.graph.byId[barSrc].attrs.hidden = true;
+    var barDup = C.duplicator(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX ScanBurst bars @' + s.f0, c.parent,
+      barSrc, 'linearDistribution', {
+        'generator.count': nBars,
+        'generator.size': (nBars - 1) * P0,
+        'generator.direction': 1
+      });
+    var lightSrc = C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX ScanBurst light source @' + s.f0, c.parent,
+      G.rect(-s.W / 2, -hl / 2, s.W, hl), { fill: pop(s.sc), alpha: 1 });
+    c.graph.byId[lightSrc].attrs.hidden = true;
+    var lightDup = C.duplicator(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX ScanBurst lights @' + s.f0, c.parent,
+      lightSrc, 'linearDistribution', {
+        'generator.count': nBars,
+        'generator.size': (nBars - 1) * P0,
+        'generator.direction': 1
+      });
+    C.sample(c.graph, barSrc, s.f0, s.f1, function (f) {
+      var b = burstAt(f);
+      if (b.a < 0.01) return { 'scale.y': 1, alpha: 0 };
+      return { 'position.y': s.H / 2 - (b.o - b.PP + b.th / 2), 'scale.y': Math.max(0.5, b.th), alpha: cl(b.a * 1.6) };
+    });
+    C.sample(c.graph, lightSrc, s.f0, s.f1, function (f) {
+      var b = burstAt(f), y = b.o - b.PP + b.th + hl / 2;
+      return { 'position.y': s.H / 2 - y, alpha: (b.a < 0.01 || b.PP <= s.H / 40) ? 0 : cl(0.5 * b.a) };
+    });
+    function keySpread(dup) {
+      C.sample(c.graph, dup, s.f0, s.f1, function (f) {
+        var b = burstAt(f), spread = (nBars - 1) * b.PP;
+        return { 'position.y': spread / 2, 'generator.size': spread };
+      });
+    }
+    keySpread(barDup);
+    keySpread(lightDup);
+    return;
+  }
   for (var i = 0; i < nBars; i++) {
     (function (idx) {
       addOverlay(c, s.f0, s.f1, 'FX ScanBurst bar ' + (idx + 1) + ' @' + s.f0, G.rect(-s.W / 2, 0, s.W, 1),
@@ -893,7 +945,7 @@ reg('xrScanBurst', function (c, s) {
         });
     })(i);
   }
-});
+}, ['ScanBurst bars and highlights use one source each with linearDistribution Duplicators whose position and generator.size are keyed from the growing period; the per-bar loop remains when hostProfile disables the Duplicator or Sub-Mesh.']);
 
 /* 31. xrShearSnap */
 reg('xrShearSnap', function (c, s) {
@@ -1011,6 +1063,31 @@ reg('xrStretchWave', function (c, s) {
 reg('xrStripeMosaic', function (c, s) {
   var sd = xS(s), rows = xr(sd, 1) < 0.3, LL = rows ? s.H : s.W, nBars = 12;
   var col1 = pop(s.sc), col2 = s.sc.fg;
+  if (useDup(c)) {
+    /* One stripe + linearDistribution, Color Array for the alternating fills and a short
+       shapeTimeOffset Stagger so the per-bar alpha jitter decorrelates. */
+    var bw0 = LL / nBars;
+    var stripeSrc = C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX StripeMosaic source @' + s.f0, c.parent,
+      rows ? G.rect(-s.W / 2, -bw0 / 2, s.W, bw0) : G.rect(-bw0 / 2, -s.H / 2, bw0, s.H),
+      { fill: col2, alpha: 0.32 });
+    c.graph.byId[stripeSrc].attrs.hidden = true;
+    var stripeDup = C.duplicator(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX StripeMosaic bars @' + s.f0, c.parent,
+      stripeSrc, 'linearDistribution', {
+        'generator.count': nBars,
+        'generator.size': (nBars - 1) * bw0,
+        'generator.direction': rows ? 1 : 0,
+        position: rows ? [0, s.H / 2 - 6 * bw0] : [6 * bw0 - s.W / 2, 0]
+      });
+    C.colorArray(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX StripeMosaic palette @' + s.f0, c.parent,
+      [col2, col1], stripeDup, 'colors');
+    C.stagger(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX StripeMosaic phase @' + s.f0, c.parent,
+      0, 2, stripeDup, 'shapeTimeOffset');
+    C.sample(c.graph, stripeSrc, s.f0, s.f1, function (f) {
+      var e = punch(prog(f, s), 0.3), jit = 0.4 + 0.6 * xr(sd + f, 0, 2);
+      return { alpha: e < 0.02 ? 0 : cl(0.26 * e * jit * cl(s.amp, 0.5, 1.3)) };
+    });
+    return;
+  }
   for (var i = 0; i < nBars; i++) {
     (function (idx) {
       var a0 = idx * LL / nBars, bw = LL / nBars;
@@ -1022,7 +1099,7 @@ reg('xrStripeMosaic', function (c, s) {
         });
     })(i);
   }
-}, ['Mosaic pixel shader is represented as discrete translucent stripe bands pulsing across frames.']);
+}, ['Mosaic pixel shader is represented as discrete translucent stripe bands pulsing across frames.', 'Bands use one stripe with a linearDistribution Duplicator, Color Array and a short phase Stagger; the per-band loop remains when hostProfile disables the Duplicator or Sub-Mesh.']);
 
 /* 36. xrSwingEcho */
 reg('xrSwingEcho', function (c, s) {
@@ -1235,6 +1312,29 @@ reg('xrZebra', function (c, s) {
   var DU = 0.5 * cl(s.amp, 0.7, 1.1), deg = xr(sd, 1) < 0.5 ? 45 : -45;
   var nStripes = Math.ceil(2 * D / P) + 3;
   var rigId = c.graph.add('null', 'FX Zebra rot @' + s.f0, c.parent, s.f0, s.f1, { rotation: -deg });
+  if (useDup(c)) {
+    /* One stripe + a linearDistribution of nStripes copies; duty cycle and scroll are one
+       sampled track, so only the Duplicator position.x needs keying. */
+    var zebraSrc = C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX Zebra stripe source @' + s.f0,
+      rigId, G.rect(-0.5, -D, 1, 2 * D), { fill: s.sc.bg, alpha: 0.85 });
+    c.graph.byId[zebraSrc].attrs.hidden = true;
+    var zebraDup = C.duplicator(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX Zebra stripes @' + s.f0,
+      rigId, zebraSrc, 'linearDistribution', {
+        'generator.count': nStripes,
+        'generator.size': (nStripes - 1) * P,
+        'generator.direction': 0
+      });
+    C.sample(c.graph, zebraSrc, s.f0, s.f1, function (f) {
+      var p = prog(f, s), duty = DU * ahr(p, 0.22, 0.7);
+      return duty < 0.02 ? { alpha: 0 } : { 'scale.x': Math.max(0.5, P * duty), alpha: 0.85 };
+    });
+    C.sample(c.graph, zebraDup, s.f0, s.f1, function (f) {
+      var p = prog(f, s), duty = DU * ahr(p, 0.22, 0.7);
+      var o = (p * 3 * P) % P, base = -D - P + o + P * duty / 2;
+      return { 'position.x': base + (nStripes - 1) * P / 2 };
+    });
+    return;
+  }
   for (var i = 0; i < nStripes; i++) {
     (function (idx) {
       var id = C.shape(c.graph, { id: 'fx', start: s.f0, end: s.f1 }, 'FX Zebra stripe ' + (idx + 1) + ' @' + s.f0,
@@ -1247,6 +1347,5 @@ reg('xrZebra', function (c, s) {
       });
     })(i);
   }
-});
-
+}, ['Zebra stripes use one hidden stripe with a linearDistribution Duplicator; the per-stripe loop remains when hostProfile disables the Duplicator or Sub-Mesh.']);
 })(JZNative, JZGraph, JZComponents, JZRecipeTools, JZRecipeComponents, JZSceneTools, JZHelpers);
