@@ -42,7 +42,7 @@ function label(c, key, text, x, y, size, role, color, delay) {
   var node = {
     id: c.cut.id + '/' + key, text: String(text), font: resolvedFont(c, source, role),
     x: x, y: y, size: size, sx: 1, rotation: 0, delayFrames: 0,
-    track: 0.08, lead: 1.3, align: 'center', color: color
+    track: 0, lead: 1.3, align: 'center', color: color
   };
   return C.text(c.graph, c.cut, node, c.parent, c.options, function (state, glyph, glyphs, frame) {
     state.a *= alpha(c, frame, delay);

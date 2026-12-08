@@ -24,6 +24,9 @@ function pad2(n) { return String(Math.max(0, Math.floor(n))).padStart(2, '0'); }
 function wrap(v, m) { return ((v % m) + m) % m; }
 function rr(a, b, s, i, k) { return a + (b - a) * R.hash01(s, i, k); }
 function rs(s, i, k) { return R.hash01(s, i, k) * 2 - 1; }
+function useDup(c) {
+  return !(c.options && c.options.hostProfile && c.options.hostProfile.duplicator === false);
+}
 function cutText(c) {
   var src = c.cut.source || {}, n0 = c.cut.nodes && c.cut.nodes[0];
   return String(src.text || (n0 && n0.text) || '').replace(/\s+/g, ' ').trim();
@@ -1836,14 +1839,39 @@ reg('tzDotLeader', 'src/11p_x2_typoA.js', function (c) {
   y = cl(y, m, Hh - m);
   var pitch = Math.max(fs * 0.8, Math.abs(xb - xa) / 36), cnt = Math.min(36, Math.max(1, Math.floor(Math.abs(xb - xa) / pitch)));
   var r = Math.max(1.3 * u, fs * 0.08);
-  for (var i = 0; i <= cnt; i++) {
-    (function (ii) {
-      var dId = H.rect(c, 'tzDotLeader d' + ii, xa + dir * ii * pitch - r, y - r, r * 2, r * 2, { fill: sub(c), alpha: 0.8 });
-      C.sample(c.graph, dId, cut.start, cut.end, function (f0) {
-        var env = R.env(c, f0), vis = Math.floor(cnt * E.outCubic(cl((env.lt - 0.1) / 0.8)));
-        return { alpha: ii <= vis ? 0.8 * tyOut(env) : 0 };
+  var nDots = cnt + 1, spanX = cnt * pitch;
+  if (useDup(c) && nDots >= 6) {
+    /* 1 square + linearDistribution + a shapeTimeOffset Stagger replace the per-dot
+       reveal loop. The source keys hold a hard step at 0.1 s and the Stagger delays each
+       copy by 0.8/cnt s, so the leader still wipes on dot by dot; the wipe pacing is
+       linear instead of outCubic and the copy's fade-out is carried by the Duplicator. */
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / tzDotLeader dot source', c.parent,
+      G.rect(-r, -r, r * 2, r * 2), { fill: sub(c), alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    C.sample(c.graph, src, cut.start, cut.end, function (f0) {
+      return { alpha: (R.env(c, f0).lt >= 0.1) ? 1 : 0 };
+    });
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / tzDotLeader dots', c.parent, src,
+      'linearDistribution', {
+        'generator.count': nDots,
+        'generator.size': spanX,
+        'generator.direction': 0,
+        position: H.toScene(c, Math.min(xa, xa + dir * spanX) + spanX / 2, y)
       });
-    })(i);
+    var lag = 0.8 * c.comp.fps / Math.max(1, cnt);
+    C.stagger(c.graph, c.cut, c.cut.id + ' / tzDotLeader reveal', dup,
+      dir > 0 ? 0 : lag, dir > 0 ? lag : 0, dup, 'shapeTimeOffset');
+    V.animate(c, dup, function (env) { return { alpha: 0.8 * tyOut(env) }; });
+  } else {
+    for (var i = 0; i <= cnt; i++) {
+      (function (ii) {
+        var dId = H.rect(c, 'tzDotLeader d' + ii, xa + dir * ii * pitch - r, y - r, r * 2, r * 2, { fill: sub(c), alpha: 0.8 });
+        C.sample(c.graph, dId, cut.start, cut.end, function (f0) {
+          var env = R.env(c, f0), vis = Math.floor(cnt * E.outCubic(cl((env.lt - 0.1) / 0.8)));
+          return { alpha: ii <= vis ? 0.8 * tyOut(env) : 0 };
+        });
+      })(i);
+    }
   }
   tyLabel(c, 'tzDotLeader num', num, dir > 0 ? W - m : m, y - ns * 0.12, {
     size: ns, align: dir > 0 ? 'right' : 'left', color: c.sc.fg,
@@ -2103,21 +2131,49 @@ reg('wzUroko', 'src/11p_x2_waA.js', function (c) {
   var cCol = P.accent ? acc(c) : c.sc.fg, ac = P.accent ? c.sc.fg : acc(c), s0 = wzStartT(c), mo = H.motionAmt(c);
   for (var r = 0; r < rows; r++) {
     var cnt = n - (r % 2), yb = low ? bb.y1 + g0 + (r + 1) * th : bb.y0 - g0 - r * th, col = r % 2 ? ac : cCol;
-    for (var i = 0; i < cnt; i++) {
-      (function (rr0, ii, yyB, ccCol, cnt0) {
-        var idx = P.right ? cnt0 - 1 - ii : ii, cx = x0 + (ii + 0.5 + (rr0 % 2) * 0.5) * b, cyy = yyB - th / 3;
-        var triCmds = [['M', 0, th * 2 / 3], ['L', b / 2, -th / 3], ['L', -b / 2, -th / 3], ['Z']];
-        var sh = C.shape(c.graph, c.cut, c.cut.id + ' / wzUroko ' + rr0 + '_' + ii, c.parent, triCmds, {
-          fill: ccCol, position: H.toScene(c, cx, cyy)
+    if (useDup(c) && cnt >= 4) {
+      /* 1 triangle + linearDistribution + a shapeTimeOffset Stagger replace the row loop.
+         The back-ease reveal keeps its per-instance 0.022 s delay through the Stagger; the
+         old per-index shimmer phase (-0.5 index) becomes one shared row phase, and the
+         out-fade is carried by the Duplicator so delayed copies still leave on time. */
+      var rowSrc = C.shape(c.graph, c.cut, c.cut.id + ' / wzUroko source ' + r, c.parent,
+        [['M', 0, th * 2 / 3], ['L', b / 2, -th / 3], ['L', -b / 2, -th / 3], ['Z']],
+        { fill: col, alpha: 1 });
+      c.graph.byId[rowSrc].attrs.hidden = true;
+      C.sample(c.graph, rowSrc, c.cut.start, c.cut.end, function (f0) {
+        var env = R.env(c, f0), t = env.lt - s0;
+        var e = wzEback(t, 0.3, r * 0.1);
+        if (e <= 0.01) return { 'scale.x': 0.01, 'scale.y': 0.01, alpha: 0 };
+        return { 'scale.x': e, 'scale.y': e, alpha: Math.min(1, 0.62 + 0.38 * Math.sin(env.ltb * 3 * (0.4 + mo) - r)) };
+      });
+      var rowDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / wzUroko row ' + r, c.parent, rowSrc,
+        'linearDistribution', {
+          'generator.count': cnt,
+          'generator.size': (cnt - 1) * b,
+          'generator.direction': 0,
+          position: H.toScene(c, x0 + ((cnt + (r % 2)) / 2) * b, yb - th / 3)
         });
-        C.sample(c.graph, sh, c.cut.start, c.cut.end, function (f0) {
-          var env = R.env(c, f0), t = env.lt - s0, o = 1 - E.inCubic(env.pOut || 0);
-          var e = wzEback(t, 0.3, idx * 0.022 + rr0 * 0.1) * o;
-          if (e <= 0.01) return { 'scale.x': 0.01, 'scale.y': 0.01, alpha: 0 };
-          var al = Math.min(1, o * (0.62 + 0.38 * Math.sin(env.ltb * 3 * (0.4 + mo) - idx * 0.5 - rr0)));
-          return { 'scale.x': e, 'scale.y': e, alpha: al };
-        });
-      })(r, i, yb, col, cnt);
+      var rowSpan = 0.022 * c.comp.fps * (cnt - 1);
+      C.stagger(c.graph, c.cut, c.cut.id + ' / wzUroko reveal ' + r, rowDup,
+        P.right ? rowSpan : 0, P.right ? 0 : rowSpan, rowDup, 'shapeTimeOffset');
+      V.animate(c, rowDup, function (env) { return { alpha: 1 - E.inCubic(env.pOut || 0) }; });
+    } else {
+      for (var i = 0; i < cnt; i++) {
+        (function (rr0, ii, yyB, ccCol, cnt0) {
+          var idx = P.right ? cnt0 - 1 - ii : ii, cx = x0 + (ii + 0.5 + (rr0 % 2) * 0.5) * b, cyy = yyB - th / 3;
+          var triCmds = [['M', 0, th * 2 / 3], ['L', b / 2, -th / 3], ['L', -b / 2, -th / 3], ['Z']];
+          var sh = C.shape(c.graph, c.cut, c.cut.id + ' / wzUroko ' + rr0 + '_' + ii, c.parent, triCmds, {
+            fill: ccCol, position: H.toScene(c, cx, cyy)
+          });
+          C.sample(c.graph, sh, c.cut.start, c.cut.end, function (f0) {
+            var env = R.env(c, f0), t = env.lt - s0, o = 1 - E.inCubic(env.pOut || 0);
+            var e = wzEback(t, 0.3, idx * 0.022 + rr0 * 0.1) * o;
+            if (e <= 0.01) return { 'scale.x': 0.01, 'scale.y': 0.01, alpha: 0 };
+            var al = Math.min(1, o * (0.62 + 0.38 * Math.sin(env.ltb * 3 * (0.4 + mo) - idx * 0.5 - rr0)));
+            return { 'scale.x': e, 'scale.y': e, alpha: al };
+          });
+        })(r, i, yb, col, cnt);
+      }
     }
   }
   return { rows: rows };

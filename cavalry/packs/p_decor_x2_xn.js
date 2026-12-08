@@ -816,21 +816,68 @@ reg('xnKeycaps', function (c) {
   if (!ks.length) ks = ['L', 'Y', 'R', 'I', 'C'];
   var k = fs * 2, g = fs * 0.35, n = ks.length, ew = k * 1.8, w = n * (k + g) + ew, h = k + 5 * u;
   var sp = band(c, bb, w, h, P, 22 * u + bb.h * 0.05), A = sp.ok ? 1 : 0.3, ac = acc(c), lw = Math.max(1, 1.3 * u);
-  for (var i = 0; i <= n; i++) {
-    (function (idx) {
-      var kw = idx === n ? ew : k, x = sp.x + idx * (k + g), y = sp.y;
-      H.rect(c, 'xnKeycap base ' + idx, x, sp.y + 5 * u, kw, k, { stroke: sub(c), width: lw, round: 5 * u, alpha: A * 0.6 });
-      var capId = H.rect(c, 'xnKeycap top ' + idx, x, y, kw, k, { fill: idx === n ? ac : sc.bg, stroke: idx === n ? ac : sc.fg, width: lw, round: 5 * u, alpha: A });
-      H.addText(c, 'xnKeycap ch ' + idx, idx === n ? 'RET' : ks[idx], x + kw / 2, y + k / 2, idx === n ? fs * 0.72 : fs, {
-        role: 'mono', align: 'center', color: idx === n ? onC(c, ac) : sc.fg
+  if (useDup(c) && n >= 4) {
+    /* The n letter keys are identical, so 2 sources + 2 linearDistributions carry the
+       bases and tops and one shapeTimeOffset Stagger drives the 0.13 s press cascade.
+       The press beat is preserved; the fade-in now follows the same cascade (0.13 s step)
+       instead of the old 0.035 s step. The wider RETURN key keeps its own accent cap. */
+    var baseSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xnKeycap base source', c.parent,
+      G.rect(-k / 2, -k / 2, k, k), { stroke: sub(c), width: lw, round: 5 * u, alpha: A * 0.6 });
+    c.graph.byId[baseSrc].attrs.hidden = true;
+    C.duplicator(c.graph, c.cut, c.cut.id + ' / xnKeycap bases', c.parent, baseSrc,
+      'linearDistribution', {
+        'generator.count': n, 'generator.size': (n - 1) * (k + g), 'generator.direction': 0,
+        position: H.toScene(c, sp.x + k / 2 + (n - 1) * (k + g) / 2, sp.y + k / 2 + 5 * u)
       });
-      C.sample(c.graph, capId, c.cut.start, c.cut.end, function (f0) {
-        var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
-        var tp = 0.4 + idx * 0.13, dt = q.t - tp, pr = dt > 0 ? Math.exp(-dt * 9) : 0;
-        var pt = H.toScene(c, x + kw / 2, y + k / 2 + pr * 4 * u);
-        return { 'position.x': pt[0], 'position.y': pt[1], alpha: A * q.o * ein(q.t, 0.3, idx * 0.035) };
+    var topSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xnKeycap top source', c.parent,
+      G.rect(-k / 2, -k / 2, k, k), { fill: sc.bg, stroke: sc.fg, width: lw, round: 5 * u, alpha: 1 });
+    c.graph.byId[topSrc].attrs.hidden = true;
+    C.sample(c.graph, topSrc, c.cut.start, c.cut.end, function (f0) {
+      var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
+      var dt = q.t - 0.4, pr = dt > 0 ? Math.exp(-dt * 9) : 0;
+      return { 'position.y': -pr * 4 * u, alpha: A * ein(q.t, 0.3) };
+    });
+    var topDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xnKeycap tops', c.parent, topSrc,
+      'linearDistribution', {
+        'generator.count': n, 'generator.size': (n - 1) * (k + g), 'generator.direction': 0,
+        position: H.toScene(c, sp.x + k / 2 + (n - 1) * (k + g) / 2, sp.y + k / 2)
       });
-    })(i);
+    C.stagger(c.graph, c.cut, c.cut.id + ' / xnKeycap press', topDup, 0, 0.13 * c.comp.fps, topDup, 'shapeTimeOffset');
+    V.animate(c, topDup, function (env, f) { return { alpha: phaseOf(c, f).o }; });
+    for (var i = 0; i < n; i++) {
+      H.addText(c, 'xnKeycap ch ' + i, ks[i], sp.x + i * (k + g) + k / 2, sp.y + k / 2, fs, {
+        role: 'mono', align: 'center', color: sc.fg
+      });
+    }
+    var rx = sp.x + n * (k + g);
+    H.rect(c, 'xnKeycap base ' + n, rx, sp.y + 5 * u, ew, k, { stroke: sub(c), width: lw, round: 5 * u, alpha: A * 0.6 });
+    var retId = H.rect(c, 'xnKeycap top ' + n, rx, sp.y, ew, k, { fill: ac, stroke: ac, width: lw, round: 5 * u, alpha: A });
+    H.addText(c, 'xnKeycap ch ' + n, 'RET', rx + ew / 2, sp.y + k / 2, fs * 0.72, {
+      role: 'mono', align: 'center', color: onC(c, ac)
+    });
+    C.sample(c.graph, retId, c.cut.start, c.cut.end, function (f0) {
+      var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
+      var dt = q.t - (0.4 + n * 0.13), pr = dt > 0 ? Math.exp(-dt * 9) : 0;
+      var pt = H.toScene(c, rx + ew / 2, sp.y + k / 2 + pr * 4 * u);
+      return { 'position.x': pt[0], 'position.y': pt[1], alpha: A * q.o * ein(q.t, 0.3, n * 0.035) };
+    });
+  } else {
+    for (var i2 = 0; i2 <= n; i2++) {
+      (function (idx) {
+        var kw = idx === n ? ew : k, x = sp.x + idx * (k + g), y = sp.y;
+        H.rect(c, 'xnKeycap base ' + idx, x, sp.y + 5 * u, kw, k, { stroke: sub(c), width: lw, round: 5 * u, alpha: A * 0.6 });
+        var capId = H.rect(c, 'xnKeycap top ' + idx, x, y, kw, k, { fill: idx === n ? ac : sc.bg, stroke: idx === n ? ac : sc.fg, width: lw, round: 5 * u, alpha: A });
+        H.addText(c, 'xnKeycap ch ' + idx, idx === n ? 'RET' : ks[idx], x + kw / 2, y + k / 2, idx === n ? fs * 0.72 : fs, {
+          role: 'mono', align: 'center', color: idx === n ? onC(c, ac) : sc.fg
+        });
+        C.sample(c.graph, capId, c.cut.start, c.cut.end, function (f0) {
+          var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
+          var tp = 0.4 + idx * 0.13, dt = q.t - tp, pr = dt > 0 ? Math.exp(-dt * 9) : 0;
+          var pt = H.toScene(c, x + kw / 2, y + k / 2 + pr * 4 * u);
+          return { 'position.x': pt[0], 'position.y': pt[1], alpha: A * q.o * ein(q.t, 0.3, idx * 0.035) };
+        });
+      })(i2);
+    }
   }
   return { keys: n + 1 };
 });
