@@ -10,6 +10,15 @@ var cl = R.clamp, mix = R.mix, E = R.E, PI = Math.PI, TAU = R.T, DEG = PI / 180;
 function prog(f, start, end) {
   return end - start < 2 ? 1 : cl((f - start) / (end - start - 1));
 }
+
+/* Whole-cut instances use one group Duplicator where possible; transitions that need
+   independent clipped child geometry keep the subtree clone. */
+function cutCopy(c, ctx, label, start, end) {
+  var hp = (c.options && c.options.hostProfile) || {};
+  if (hp.subMesh === false) return H.cloneCutSubtree(c.graph, ctx, label, start, end);
+  return H.cloneCutAsDuplicator(c.graph, ctx, label, start, end, null, c.options) ||
+    H.cloneCutSubtree(c.graph, ctx, label, start, end);
+}
 function scPt(x, y, W, Hh) {
   return [x - W / 2, Hh / 2 - y];
 }
@@ -155,20 +164,27 @@ reg('hzLinger', 'ae/p_x2_horrorB.jsx', function (c) {
     var p = prog(f, start, end);
     return p < 0.14 ? p / 0.14 : 1;
   });
-  var ghost = H.cloneCutSubtree(c.graph, w.a, 'Linger ghost', start, end);
+  var ghost = cutCopy(c, w.a, 'Linger ghost', start, end);
   C.sample(c.graph, ghost.rigId, start, end, function (f) {
     var p = prog(f, start, end), s = 1 + 0.07 * p;
     return { 'position.y': -up * Hh * 0.035 * E.outCubic(p), 'scale.x': s, 'scale.y': s };
   });
-  ghost.paintables.forEach(function (id) {
-    var n = c.graph.byId[id], base = n.attrs.alpha == null ? 1 : n.attrs.alpha;
-    n.keys.alpha = n.keys.alpha || {};
-    for (var f = start; f < end; f++) {
-      var p = prog(f, start, end), a = 0.6 * (1 - H.smoothstep(0, 1, p));
-      if (p > 0.3 && N.random(sd, f * 7, 3) < 0.22) a *= 0.35;
-      n.keys.alpha[f] = { value: base * a * (dA === dB ? 1 : 0.6), type: 1 };
-    }
-  });
+  var lingerFade = function (f) {
+    var p = prog(f, start, end), a = 0.6 * (1 - H.smoothstep(0, 1, p));
+    if (p > 0.3 && N.random(sd, f * 7, 3) < 0.22) a *= 0.35;
+    return a * (dA === dB ? 1 : 0.6);
+  };
+  if (ghost.dupId) {
+    /* The per-paintable horror flicker becomes one group-level flicker so the single
+       whole-cut Duplicator instance can carry it. */
+    C.sample(c.graph, ghost.dupId, start, end, function (f) { return { alpha: lingerFade(f) }; });
+  } else {
+    ghost.paintables.forEach(function (id) {
+      var n = c.graph.byId[id], base = n.attrs.alpha == null ? 1 : n.attrs.alpha;
+      n.keys.alpha = n.keys.alpha || {};
+      for (var f = start; f < end; f++) n.keys.alpha[f] = { value: base * lingerFade(f), type: 1 };
+    });
+  }
   return { start: start, end: end };
 });
 
@@ -696,7 +712,7 @@ reg('xqAccordion', 'ae/p_x2_camtr.jsx', function (c) {
   addAbove(c, start, end, 'Accordion dim', G.rect(-W / 2, -Hh / 2, W, Hh), { fill: '#000000', alpha: 1 }, function (f) {
     return { alpha: 0.35 * (1 - E.inOutCubic(prog(f, start, end))) };
   });
-  var copyA = H.cloneCutSubtree(c.graph, w.a, 'Accordion A copy', start, end);
+  var copyA = cutCopy(c, w.a, 'Accordion A copy', start, end);
   var edgeSc = v ? scPt(W / 2, toEnd ? Hh : 0, W, Hh) : scPt(toEnd ? Lx : 0, Hh / 2, W, Hh);
   C.sample(c.graph, copyA.rigId, start, end, function (f) {
     var k = Math.max(1e-3, 1 - E.inOutCubic(prog(f, start, end)));
@@ -923,12 +939,17 @@ reg('xqLightLeak', 'ae/p_x2_camtr.jsx', function (c) {
   var s0 = ((P.s0 || 0) | 0) + 3, y0 = P.y || 0.5, pb = (w.a.sc || c.sc).bg;
   var light = H.lum(c.sc.bg) > 0.6 && H.lum(pb) > 0.6;
   var cols = [c.sc.accent, c.sc.accent2 || c.sc.accent, H.mixHex(c.sc.accent, light ? (c.sc.accent2 || c.sc.fg) : '#FFFFFF', 0.55)];
-  var copyA = H.cloneCutSubtree(c.graph, w.a, 'Leak A copy', start, end);
-  copyA.paintables.forEach(function (id) {
-    var n = c.graph.byId[id], base = n.attrs.alpha == null ? 1 : n.attrs.alpha;
-    n.keys.alpha = n.keys.alpha || {};
-    for (var f = start; f < end; f++) n.keys.alpha[f] = { value: base * (1 - H.smoothstep(0.3, 0.7, prog(f, start, end))), type: 1 };
-  });
+  var copyA = cutCopy(c, w.a, 'Leak A copy', start, end);
+  var leakFade = function (f) { return cl(1 - H.smoothstep(0.3, 0.7, prog(f, start, end))); };
+  if (copyA.dupId) {
+    C.sample(c.graph, copyA.dupId, start, end, function (f) { return { alpha: leakFade(f) }; });
+  } else {
+    copyA.paintables.forEach(function (id) {
+      var n = c.graph.byId[id], base = n.attrs.alpha == null ? 1 : n.attrs.alpha;
+      n.keys.alpha = n.keys.alpha || {};
+      for (var f = start; f < end; f++) n.keys.alpha[f] = { value: base * leakFade(f), type: 1 };
+    });
+  }
   for (var i = 0; i < 3; i++) {
     (function (idx) {
       var r = md * 0.45 * (0.75 + 0.45 * N.random(s0, idx, 3));

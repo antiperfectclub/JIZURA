@@ -8,6 +8,15 @@ function prog(f, start, end) {
   return end - start < 2 ? 1 : cl((f - start) / (end - start - 1));
 }
 
+/* Whole-cut instances use one group Duplicator where possible; transitions that need
+   independent clipped child geometry keep the subtree clone. */
+function cutCopy(c, ctx, label, start, end) {
+  var hp = (c.options && c.options.hostProfile) || {};
+  if (hp.subMesh === false) return H.cloneCutSubtree(c.graph, ctx, label, start, end);
+  return H.cloneCutAsDuplicator(c.graph, ctx, label, start, end, null, c.options) ||
+    H.cloneCutSubtree(c.graph, ctx, label, start, end);
+}
+
 function insertBefore(graph, nodeId, targetId) {
   var node = graph.byId[nodeId], target = graph.byId[targetId];
   var i = graph.layers.indexOf(node), j = graph.layers.indexOf(target);
@@ -433,7 +442,7 @@ reg('uncover', function (c) {
   var w = H.transWindow(c, 0.42, 'uncover'), P = w.P, start = w.start, end = w.end;
   var W = c.comp.width, Hh = c.comp.height, dir = P.dir || 'L';
   var h = dir === 'L' || dir === 'R', sg = (dir === 'L' || dir === 'U') ? -1 : 1, Lx = h ? W : Hh;
-  var cloneA = H.cloneCutSubtree(c.graph, w.a, 'Uncover A copy', start, end);
+  var cloneA = cutCopy(c, w.a, 'Uncover A copy', start, end);
   var rigB = H.wrapCutRig(c, c, 'Uncover B rig', start, end);
   C.sample(c.graph, rigB, start, end, function (f) {
     var s = 1.05 - 0.05 * E.outCubic(prog(f, start, end));
@@ -490,15 +499,19 @@ reg('flashCross', function (c) {
   var W = c.comp.width, Hh = c.comp.height;
   var pb = (w.a.sc || c.sc).bg, light = H.lum(pb) > 0.62 && H.lum(c.sc.bg) > 0.62;
   var fl = (P.c === 'accent' || light) ? H.transAcc(c) : '#FFFFFF';
-  var cloneA = H.cloneCutSubtree(c.graph, w.a, 'Flash A copy', start, end);
-  cloneA.paintables.forEach(function (id) {
-    var n = c.graph.byId[id], base = n.attrs.alpha == null ? 1 : n.attrs.alpha;
-    for (var f = start; f < end; f++) {
-      var p = prog(f, start, end), a = base * (1 - H.smoothstep(0.3, 0.62, p));
-      n.keys.alpha = n.keys.alpha || {};
-      n.keys.alpha[f] = { value: cl(a), type: 1 };
-    }
-  });
+  var cloneA = cutCopy(c, w.a, 'Flash A copy', start, end);
+  var flashFade = function (f) { return cl(1 - H.smoothstep(0.3, 0.62, prog(f, start, end))); };
+  if (cloneA.dupId) {
+    C.sample(c.graph, cloneA.dupId, start, end, function (f) { return { alpha: flashFade(f) }; });
+  } else {
+    cloneA.paintables.forEach(function (id) {
+      var n = c.graph.byId[id], base = n.attrs.alpha == null ? 1 : n.attrs.alpha;
+      for (var f = start; f < end; f++) {
+        n.keys.alpha = n.keys.alpha || {};
+        n.keys.alpha[f] = { value: cl(base * flashFade(f)), type: 1 };
+      }
+    });
+  }
   var flashId = C.shape(c.graph, { id: c.cut.id, start: start, end: end }, c.cut.id + ' / Flash',
     c.sceneRoot, G.rect(-W / 2, -Hh / 2, W, Hh), { fill: fl, alpha: 1 });
   C.sample(c.graph, flashId, start, end, function (f) {
@@ -519,32 +532,39 @@ reg('zoomThrough', function (c) {
     var s = 0.86 + 0.14 * E.outCubic(prog(f, start, end));
     return { 'scale.x': s, 'scale.y': s };
   });
-  var copyA = H.cloneCutSubtree(c.graph, w.a, 'Zoom A copy', start, end);
-  var echoA = H.cloneCutSubtree(c.graph, w.a, 'Zoom A echo', start, end);
+  var copyA = cutCopy(c, w.a, 'Zoom A copy', start, end);
+  var echoA = cutCopy(c, w.a, 'Zoom A echo', start, end);
   C.sample(c.graph, copyA.rigId, start, end, function (f) {
     var p = prog(f, start, end), sa = 1 + (z - 1) * Math.pow(p, 1.4);
     return { 'scale.x': sa, 'scale.y': sa };
   });
-  copyA.paintables.forEach(function (id) {
-    var n = c.graph.byId[id], base = n.attrs.alpha == null ? 1 : n.attrs.alpha;
-    n.keys.alpha = n.keys.alpha || {};
-    for (var f = start; f < end; f++) {
-      var aa = cl(1 - E.inCubic(prog(f, start, end) * 1.12));
-      n.keys.alpha[f] = { value: base * aa, type: 1 };
-    }
-  });
+  var zoomFadeA = function (f) { return cl(1 - E.inCubic(prog(f, start, end) * 1.12)); };
+  if (copyA.dupId) {
+    C.sample(c.graph, copyA.dupId, start, end, function (f) { return { alpha: zoomFadeA(f) }; });
+  } else {
+    copyA.paintables.forEach(function (id) {
+      var n = c.graph.byId[id], base = n.attrs.alpha == null ? 1 : n.attrs.alpha;
+      n.keys.alpha = n.keys.alpha || {};
+      for (var f = start; f < end; f++) n.keys.alpha[f] = { value: base * zoomFadeA(f), type: 1 };
+    });
+  }
   C.sample(c.graph, echoA.rigId, start, end, function (f) {
     var p = prog(f, start, end), sa = (1 + (z - 1) * Math.pow(p, 1.4)) * (1 + 0.08 * p);
     return { 'scale.x': sa, 'scale.y': sa };
   });
-  echoA.paintables.forEach(function (id) {
-    var n = c.graph.byId[id], base = n.attrs.alpha == null ? 1 : n.attrs.alpha;
-    n.keys.alpha = n.keys.alpha || {};
-    for (var f = start; f < end; f++) {
-      var p = prog(f, start, end), aa = cl(1 - E.inCubic(p * 1.12));
-      n.keys.alpha[f] = { value: base * ((p > 0.08 && aa > 0.15) ? aa * 0.35 : 0), type: 1 };
-    }
-  });
+  var zoomFadeE = function (f) {
+    var p = prog(f, start, end), aa = cl(1 - E.inCubic(p * 1.12));
+    return (p > 0.08 && aa > 0.15) ? aa * 0.35 : 0;
+  };
+  if (echoA.dupId) {
+    C.sample(c.graph, echoA.dupId, start, end, function (f) { return { alpha: zoomFadeE(f) }; });
+  } else {
+    echoA.paintables.forEach(function (id) {
+      var n = c.graph.byId[id], base = n.attrs.alpha == null ? 1 : n.attrs.alpha;
+      n.keys.alpha = n.keys.alpha || {};
+      for (var f = start; f < end; f++) n.keys.alpha[f] = { value: base * zoomFadeE(f), type: 1 };
+    });
+  }
   void bg;
   return { start: start, end: end };
 });
@@ -559,7 +579,7 @@ reg('spinOut', function (c) {
     return { 'scale.x': s, 'scale.y': s };
   });
   addDimAboveB(c, start, end, '#000000', function (f) { return 0.4 * (1 - E.outCubic(prog(f, start, end))); }, 'Spin dim');
-  var copyA = H.cloneCutSubtree(c.graph, w.a, 'Spin A copy', start, end);
+  var copyA = cutCopy(c, w.a, 'Spin A copy', start, end);
   C.sample(c.graph, copyA.rigId, start, end, function (f) {
     var e = E.inCubic(prog(f, start, end)), s = Math.max(1e-3, 1 - e);
     return { 'scale.x': s, 'scale.y': s, rotation: normAngleDeg(rot * e) };
@@ -708,15 +728,17 @@ reg('pixelate', function (c) {
   var W = c.comp.width, Hh = c.comp.height, md = Math.min(W, Hh), k = P.k || 14;
   var ac = H.transAcc(c);
   addDimBehindB(c, start, end, c.sc.bg, null, 'Pixelate bg');
-  var copyA = H.cloneCutSubtree(c.graph, w.a, 'Pixelate A copy', start, end);
-  copyA.paintables.forEach(function (id) {
-    var n = c.graph.byId[id], base = n.attrs.alpha == null ? 1 : n.attrs.alpha;
-    n.keys.alpha = n.keys.alpha || {};
-    for (var f = start; f < end; f++) {
-      var p = prog(f, start, end);
-      n.keys.alpha[f] = { value: base * (1 - H.smoothstep(0.4, 0.6, p)), type: 1 };
-    }
-  });
+  var copyA = cutCopy(c, w.a, 'Pixelate A copy', start, end);
+  var pixFade = function (f) { return cl(1 - H.smoothstep(0.4, 0.6, prog(f, start, end))); };
+  if (copyA.dupId) {
+    C.sample(c.graph, copyA.dupId, start, end, function (f) { return { alpha: pixFade(f) }; });
+  } else {
+    copyA.paintables.forEach(function (id) {
+      var pn = c.graph.byId[id], base = pn.attrs.alpha == null ? 1 : pn.attrs.alpha;
+      pn.keys.alpha = pn.keys.alpha || {};
+      for (var f = start; f < end; f++) pn.keys.alpha[f] = { value: base * pixFade(f), type: 1 };
+    });
+  }
   C.sample(c.graph, copyA.rigId, start, end, function (f) {
     var q = E.inCubic(cl(prog(f, start, end) / 0.55)), s = 1 + 0.14 * q;
     return { 'scale.x': s, 'scale.y': s };
