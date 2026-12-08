@@ -216,8 +216,10 @@ function text(graph,cut,node,parent,options,animate) {
     }); ids.push(id);
   }); return ids;
 }
-/* Native Cavalry single textShape + Sub-Mesh (Characters) + Stagger (shapeTimeOffset) builder. */
-function textSubMesh(graph,cut,node,parent,options,baseFrames,delayFrames) {
+/* Native Cavalry single textShape + Sub-Mesh (Characters) + Stagger (shapeTimeOffset) builder.
+   `nativeHooks` (optional) attach Noise/Random/Falloff behaviours to the Sub-Mesh instead of baking
+   per-character keys; callers keep their baked path when a host profile disables behaviours. */
+function textSubMesh(graph,cut,node,parent,options,baseFrames,delayFrames,nativeHooks) {
   var f=font(node,options), start=Math.max(cut.start,cut.origin+(node.delayFrames||0)), end=cut.end;
   if(start>=end)return [];
   var place=graph.add('null',node.id+' / Placement',parent,start,end,{
@@ -226,24 +228,33 @@ function textSubMesh(graph,cut,node,parent,options,baseFrames,delayFrames) {
   var attrs={text:node.text,fontSize:node.size,autoWidth:true,autoHeight:true,
     horizontalAlignment:node.align==='left'?0:node.align==='right'?2:1,verticalAlignment:1,
     position:[0,0],rotation:0,scale:[1,1],fill:true,stroke:false,'material.materialColor':node.color};
+  if(Math.abs(node.track||0)>1e-6)attrs.letterSpacing=node.track*node.size;
   if(f.family&&f.style)attrs.font={font:f.family,style:f.style};
   var id=graph.add('textShape',node.id+' / Text',place,start,end,attrs);
-  var isStatic=baseFrames.every(function(v){
+  var hasHooks=Array.isArray(nativeHooks)&&nativeHooks.length>0;
+  var isStatic=!hasHooks&&(baseFrames||[]).every(function(v){
     return Math.abs(v.dx)<1e-6&&Math.abs(v.dy)<1e-6&&Math.abs(v.rot)<1e-6&&
       Math.abs(v.sx-1)<1e-6&&Math.abs(v.sy-1)<1e-6&&Math.abs(v.a-1)<1e-6;
   });
   if(isStatic)return [id];
   var mesh=graph.add('subMesh',node.id+' / Characters',id,start,end,{levelMode:3});
   graph.connect(mesh,'id',id,'deformers');
-  sample(graph,mesh,start,end,function(frame){
-    var v=baseFrames[frame-start];
-    return {'shapePosition.x':v.dx,'shapePosition.y':-v.dy,shapeRotation:-v.rot,
-      'shapeScale.x':v.sx,'shapeScale.y':v.sy,shapeOpacity:N.clamp(v.a)*100};
-  });
+  if(baseFrames&&baseFrames.length){
+    sample(graph,mesh,start,end,function(frame){
+      var v=baseFrames[frame-start];
+      return {'shapePosition.x':v.dx,'shapePosition.y':-v.dy,shapeRotation:-v.rot,
+        'shapeScale.x':v.sx,'shapeScale.y':v.sy,shapeOpacity:N.clamp(v.a)*100};
+    });
+  }
   if(delayFrames){
     var chars=Array.from(String(node.text||'').replace(/\s+/g,'')).length;
     var span=delayFrames*Math.max(0,chars-1);
     stagger(graph,{start:start,end:end},node.id+' / Character delay',mesh,Math.min(0,span),Math.max(0,span),mesh,'shapeTimeOffset');
+  }
+  if(hasHooks){
+    nativeHooks.forEach(function(attach){
+      attach({graph:graph,cut:{start:start,end:end},node:node,textId:id,meshId:mesh,options:options});
+    });
   }
   return [id];
 }
@@ -289,11 +300,23 @@ function falloff(graph,cut,name,parent,attrs,targetId,targetInput) {
   if(targetId&&targetInput)graph.connect(id,'id',targetId,targetInput);
   return id;
 }
-/* Native Cavalry Connect Shape helper. The caller decides the output/input pair because the
-   behaviour is opt-in: the host profile can disable it without changing the rest of the recipe. */
-function connectShape(graph,cut,name,parent,attrs,targetId,targetInput) {
-  var id=graph.add('connectShape',name,parent,cut.start,cut.end,attrs||{});
+/* Native Cavalry Noise Behaviour helper (per-character / per-instance organic drift). */
+function noiseBehaviour(graph,cut,name,parent,attrs,targetId,targetInput) {
+  var id=graph.add('noise',name,parent,cut.start,cut.end,attrs||{});
   if(targetId&&targetInput)graph.connect(id,'id',targetId,targetInput);
+  return id;
+}
+/* Native Cavalry Random Behaviour helper (seeded per-instance/character variation). */
+function randomBehaviour(graph,cut,name,parent,minVal,maxVal,seed,targetId,targetInput,extra) {
+  var attrs=Object.assign({minimum:minVal,maximum:maxVal,randomSeed:seed|0},extra||{});
+  var id=graph.add('random',name,parent,cut.start,cut.end,attrs);
+  if(targetId&&targetInput)graph.connect(id,'id',targetId,targetInput);
+  return id;
+}
+/* Native Cavalry Connect Shape helper (links a shapes source into the Connect Shape node). */
+function connectShape(graph,cut,name,parent,sourceId,attrs) {
+  var id=graph.add('connectShape',name,parent,cut.start,cut.end,attrs||{});
+  if(sourceId)graph.connect(sourceId,'id',id,'inputShapes');
   return id;
 }
 /* Two linearDistribution passes make a grid without depending on gridDistribution attribute names. */
@@ -305,9 +328,17 @@ function gridDuplicator(graph,cut,name,parent,inputId,columns,rows,stepX,stepY,a
     Object.assign({},attrs||{}, {'generator.count':rows,'generator.size':stepY*(rows-1),'generator.direction':1}));
 }
 /* Deterministic colour picker for multi-colour patterns (not a host node). */
-function colorArray(colors,index) {
+function pickColor(colors,index) {
   if(!Array.isArray(colors)||!colors.length)return null;
   return colors[((index|0)%colors.length+colors.length)%colors.length];
+}
+/* Native Cavalry Color Array utility (scheme palette in, Duplicator/Sub-Mesh target out). */
+function colorArray(graph,cut,name,parent,colors,targetId,targetInput) {
+  var attrs={};
+  (colors||[]).forEach(function(hex,idx){attrs['array.'+idx]=hex;});
+  var id=graph.add('colorArray',name,parent,cut.start,cut.end,attrs);
+  if(targetId&&targetInput)graph.connect(id,'id',targetId,targetInput);
+  return id;
 }
 /* Clone a null root and every descendant, including behaviour/deformer edges inside the subtree.
    Treatments use this so a compacted textShape keeps its Sub-Mesh and Stagger instead of being
@@ -338,5 +369,6 @@ function cloneSubtree(graph,rootId,label,parentId) {
   return {root:newRoot,ids:ids,map:map};
 }
 return {text:text,textSubMesh:textSubMesh,glyphs:glyphs,font:font,sample:sample,shape:shape,duplicator:duplicator,stagger:stagger,oscillator:oscillator,
-  falloff:falloff,connectShape:connectShape,gridDuplicator:gridDuplicator,colorArray:colorArray,cloneSubtree:cloneSubtree};
+  falloff:falloff,noiseBehaviour:noiseBehaviour,randomBehaviour:randomBehaviour,connectShape:connectShape,
+  gridDuplicator:gridDuplicator,pickColor:pickColor,colorArray:colorArray,cloneSubtree:cloneSubtree};
 })(JZNative,JZGraph);
