@@ -136,12 +136,20 @@ function addGhosts(graph,comp,cut,cam,textIds,sc,ghostAmt,events,notices,options
   });
   notices.push(cut.id+(useDup?': chromatic ghosts built with Duplicator + shapeTimeOffset':': chromatic ghost copies built as lagged tinted graph layers'));
 }
-function addGlow(graph,cut,textIds,glowAmt,notices){
+function addGlow(graph,cut,textIds,glowAmt,notices,options){
   if(!(glowAmt>0.02)||!textIds.length)return;
   var alphaScale=N.clamp(0.22*glowAmt,0.05,0.35);
+  var useDup=!options||!options.hostProfile||options.hostProfile.duplicator!==false;
+  var byParent={},order=[];
   textIds.forEach(function(tid){
     var src=graph.byId[tid];
     if(!src||src.type!=='textShape')return;
+    var pid=src.parent||tid;
+    if(!byParent[pid]){byParent[pid]=[];order.push(pid);}
+    byParent[pid].push(tid);
+  });
+  function halo(tid){
+    var src=graph.byId[tid];
     var hid=graph.add(src.type,src.name+' / Glow halo',src.parent,src.start,src.end,copy(src.attrs));
     var hn=graph.byId[hid];
     hn.keys=copy(src.keys);
@@ -150,43 +158,87 @@ function addGlow(graph,cut,textIds,glowAmt,notices){
     hn.attrs['stroke.width']=Math.max(2,(src.attrs.fontSize||24)*0.08*glowAmt);
     scaleAlpha(hn,alphaScale);
     insertBefore(graph,hid,tid);
+    return hid;
+  }
+  order.forEach(function(pid){
+    var group=byParent[pid];
+    if(useDup&&group.length===1){
+      /* A compacted line is one textShape per Placement group, so one Duplicator can carry
+         the group-level halo instead of cloning a separate layer per glyph. */
+      var hid=halo(group[0]);
+      graph.byId[hid].attrs.hidden=true;
+      var dup=C.duplicator(graph,cut,graph.byId[hid].name+' group',graph.byId[hid].parent,hid,
+        'linearDistribution',{'generator.count':1,'generator.size':0});
+      insertBefore(graph,dup,hid);
+      return;
+    }
+    group.forEach(halo);
   });
   notices.push(cut.id+': style.glow built as editable stroke halo (blur glow requires hostProfile.glow)');
 }
-function addTextures(graph,comp,root,sc,tex,texScale,notices){
+function addTextures(graph,comp,root,sc,tex,texScale,notices,options){
   var u=Math.min(comp.width,comp.height)/1080, W=comp.width, H=comp.height;
   var cut={start:0,end:comp.frameCount};
+  var useDup=!options||!options.hostProfile||options.hostProfile.duplicator!==false;
   var scanAmt=(tex.scan||0)*texScale;
   if(scanAmt>0.02){
-    var step=Math.max(6,Math.round(H/120)), bars=[];
-    for(var y=-H/2;y<H/2;y+=step)bars=bars.concat(G.rect(-W/2,y,W,Math.max(1,step*0.35)));
-    C.shape(graph,cut,'Style / Scanlines',root,bars,{fill:sc.fg,alpha:N.clamp(0.08*scanAmt,0.02,0.22)});
-    notices.push('style.texture.scan built as editable scanline geometry');
+    var step=Math.max(6,Math.round(H/120)), barH=Math.max(1,step*0.35);
+    var scanAlpha=N.clamp(0.08*scanAmt,0.02,0.22);
+    if(useDup){
+      /* One bar + a linearDistribution Duplicator instead of one packed path holding every row. */
+      var scanN=Math.max(1,Math.ceil(H/step));
+      var scanSrc=C.shape(graph,cut,'Style / Scanlines source',root,G.rect(-W/2,-H/2,W,barH),{fill:sc.fg,alpha:scanAlpha});
+      graph.byId[scanSrc].attrs.hidden=true;
+      C.duplicator(graph,cut,'Style / Scanlines',root,scanSrc,'linearDistribution',
+        {'generator.count':scanN,'generator.size':(scanN-1)*step,'generator.direction':1});
+    } else {
+      var bars=[];
+      for(var y=-H/2;y<H/2;y+=step)bars=bars.concat(G.rect(-W/2,y,W,barH));
+      C.shape(graph,cut,'Style / Scanlines',root,bars,{fill:sc.fg,alpha:scanAlpha});
+    }
+    notices.push('style.texture.scan built as editable '+(useDup?'scanline Duplicator':'scanline geometry'));
   }
   var paperAmt=(tex.paper||0)*texScale;
   if(paperAmt>0.02){
-    var fibers=[];
-    for(var i=0;i<64;i++){
-      var x0=(N.random(701,i,1)-0.5)*W, y0=(N.random(701,i,2)-0.5)*H;
-      var ang=N.random(701,i,3)*Math.PI*2, len=(12+N.random(701,i,4)*32)*u;
-      fibers.push(['M',x0,y0],['L',x0+Math.cos(ang)*len,y0+Math.sin(ang)*len]);
+    var paperAlpha=N.clamp(0.1*paperAmt,0.02,0.2), fiberLen=(12+N.random(701,0,4)*32)*u;
+    if(useDup){
+      var fiberSrc=C.shape(graph,cut,'Style / Paper fiber source',root,[['M',0,0],['L',fiberLen,0]],
+        {stroke:sc.sub||sc.fg,width:Math.max(1,u),alpha:paperAlpha});
+      graph.byId[fiberSrc].attrs.hidden=true;
+      C.duplicator(graph,cut,'Style / Paper fiber',root,fiberSrc,'randomDistribution',
+        {'generator.count':64,'generator.size':Math.max(W,H)});
+    } else {
+      var fibers=[];
+      for(var i=0;i<64;i++){
+        var x0=(N.random(701,i,1)-0.5)*W, y0=(N.random(701,i,2)-0.5)*H;
+        var ang=N.random(701,i,3)*Math.PI*2, len=(12+N.random(701,i,4)*32)*u;
+        fibers.push(['M',x0,y0],['L',x0+Math.cos(ang)*len,y0+Math.sin(ang)*len]);
+      }
+      C.shape(graph,cut,'Style / Paper fiber',root,fibers,{stroke:sc.sub||sc.fg,width:Math.max(1,u),alpha:paperAlpha});
     }
-    C.shape(graph,cut,'Style / Paper fiber',root,fibers,{stroke:sc.sub||sc.fg,width:Math.max(1,u),alpha:N.clamp(0.1*paperAmt,0.02,0.2)});
-    notices.push('style.texture.paper built as editable fiber strokes');
+    notices.push('style.texture.paper built as editable '+(useDup?'fiber Duplicator':'fiber strokes'));
   }
   var grainAmt=(tex.grain||0)*texScale;
   if(grainAmt>0.02){
-    var dots=[];
-    for(var j=0;j<96;j++){
-      var gx=(N.random(907,j,1)-0.5)*W*0.95, gy=(N.random(907,j,2)-0.5)*H*0.95, sz=Math.max(1.5,2.5*u);
-      dots=dots.concat(G.rect(gx,gy,sz,sz));
+    var grainAlpha=N.clamp(0.06*grainAmt,0.02,0.16), sz=Math.max(1.5,2.5*u), gid;
+    if(useDup){
+      var grainSrc=C.shape(graph,cut,'Style / Film grain source',root,G.rect(-sz/2,-sz/2,sz,sz),{fill:sc.fg,alpha:grainAlpha});
+      graph.byId[grainSrc].attrs.hidden=true;
+      gid=C.duplicator(graph,cut,'Style / Film grain',root,grainSrc,'randomDistribution',
+        {'generator.count':96,'generator.size':Math.min(W,H)*0.95});
+    } else {
+      var dots=[];
+      for(var j=0;j<96;j++){
+        var gx=(N.random(907,j,1)-0.5)*W*0.95, gy=(N.random(907,j,2)-0.5)*H*0.95;
+        dots=dots.concat(G.rect(gx,gy,sz,sz));
+      }
+      gid=C.shape(graph,cut,'Style / Film grain',root,dots,{fill:sc.fg,alpha:grainAlpha});
     }
-    var gid=C.shape(graph,cut,'Style / Film grain',root,dots,{fill:sc.fg,alpha:N.clamp(0.06*grainAmt,0.02,0.16)});
     for(var f=0;f<comp.frameCount;f+=Math.max(1,Math.round(comp.fps/12))){
       graph.key(gid,'position.x',f,(N.random(907,f,3)-0.5)*24*u,2);
       graph.key(gid,'position.y',f,(N.random(907,f,4)-0.5)*24*u,2);
     }
-    notices.push('style.texture.grain built as stepped seeded grain geometry');
+    notices.push('style.texture.grain built as editable '+(useDup?'grain Duplicator':'seeded grain geometry'));
   }
 }
 function compile(a,options){
@@ -237,6 +289,11 @@ function compile(a,options){
       var m=Object.assign({},ctx,{node:node});
       var effects=['enter','hold','exit'].map(function(k){return dispatch(k,P[k]||{name:k==='hold'?'still':'cut'},m);});
       var animate=function(s,g,gs,f){effects.forEach(function(fn){if(typeof fn==='function')fn(s,g,gs,f);});};
+      /* A nativeMotion sampler carries attach callbacks; collect them so C.textSubMesh can
+         wire native behaviours instead of baking those characters. */
+      effects.forEach(function(fn){
+        if(fn&&Array.isArray(fn._jzNative))animate._jzNative=(animate._jzNative||[]).concat(fn._jzNative);
+      });
       var layerCount=graph.layers.length, edgeCount=graph.edges.length, ids;
       try{
         ids=C.text(graph,cut,node,cam,options,animate);
@@ -260,7 +317,7 @@ function compile(a,options){
       }
     });
     var styleLayers=graph.layers.length,styleEdges=graph.edges.length;
-    try{addGlow(graph,cut,ctx.texts,glowAmt,notices);}
+    try{addGlow(graph,cut,ctx.texts,glowAmt,notices,options);}
     catch(error){truncate(graph,styleLayers,styleEdges);record(report,'style','glow',error,cut.id);}
     styleLayers=graph.layers.length;styleEdges=graph.edges.length;
     try{addGhosts(graph,a.composition,cut,cam,ctx.texts,sc,ghostAmt,a.events,notices,options);}
@@ -279,7 +336,7 @@ function compile(a,options){
     dispatch('fx',{name:fk,params:e},{graph:graph,assembly:a,comp:a.composition,parent:root,fxRig:null,addFxRig:addFxRig,options:options});
   });
   var textureLayers=graph.layers.length,textureEdges=graph.edges.length;
-  try{addTextures(graph,a.composition,root,a.style.schemes[0],a.style.texture||{},texScale,notices);}
+  try{addTextures(graph,a.composition,root,a.style.schemes[0],a.style.texture||{},texScale,notices,options);}
   catch(error){truncate(graph,textureLayers,textureEdges);record(report,'style','texture',error,null);}
   graph.validate();report.built=built;report.missingRecipes=missingMap;report.fallback={};report.errors=report.errors||[];report.notices=notices;report.createdLayers=graph.layers.length;report.connections=graph.edges.length;
   report.build=typeof JZCavalryBuild==='undefined'?null:JZCavalryBuild;

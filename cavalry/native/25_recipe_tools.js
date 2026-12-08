@@ -20,8 +20,29 @@ function camera(key,fn){reg('cam',key,'src/11p_x2_camtr.js','cut-camera',functio
 function rows(gs,g){return gs.filter(function(x){return x.li===g.li;});}
 function bounds(gs){var xs=[],ys=[];gs.forEach(function(g){xs.push(g.x+(g.vx||0)-g.w/2,g.x+(g.vx||0)+g.w/2);ys.push(g.y+(g.vy||0)-g.h/2,g.y+(g.vy||0)+g.h/2);});return {x0:Math.min.apply(null,xs),x1:Math.max.apply(null,xs),y0:Math.min.apply(null,ys),y1:Math.max.apply(null,ys)};}
 function apply(s,o){if(!o)return;if(o.hide){s.a=0;return;}s.dx+=o.dx||0;s.dy+=o.dy||0;s.rot+=o.rot||0;var k=o.s==null?1:o.s;s.sx*=k*(o.sx==null?1:o.sx);s.sy*=k*(o.sy==null?1:o.sy);s.a*=o.a==null?1:o.a;}
-function motionRecipe(group,key,source,fn){reg(group,key,source,'glyph',function(c){return function(s,g,gs,f){var e=env(c,f),start=c.cut.origin+(c.node.delayFrames||0),pin=clamp((f-start)/c.cut.inFrames),pout=clamp((f-(c.cut.sourceEnd-c.cut.outFrames))/c.cut.outFrames),a=clamp((f-start-c.cut.inFrames*.85)/(c.comp.fps*.25))*(1-pout);e.size=c.node.size;e.node=c.node;e.seed=c.node.seed==null?e.seed:c.node.seed;apply(s,fn(group==='enter'?pin:group==='exit'?pout:a,g,gs,e));};});}
+function motionSampler(group,fn,c){
+  return function(s,g,gs,f){
+    var e=env(c,f),start=c.cut.origin+(c.node.delayFrames||0),
+      pin=clamp((f-start)/c.cut.inFrames),
+      pout=clamp((f-(c.cut.sourceEnd-c.cut.outFrames))/c.cut.outFrames),
+      a=clamp((f-start-c.cut.inFrames*.85)/(c.comp.fps*.25))*(1-pout);
+    e.size=c.node.size;e.node=c.node;e.seed=c.node.seed==null?e.seed:c.node.seed;
+    apply(s,fn(group==='enter'?pin:group==='exit'?pout:a,g,gs,e));
+  };
+}
+function motionRecipe(group,key,source,fn){
+  reg(group,key,source,'glyph',function(c){return motionSampler(group,fn,c);});
+}
+/* Same sampler contract as motion(), plus an optional native behaviour recipe that
+   C.textSubMesh can attach to the Sub-Mesh instead of baking those keys. */
+function nativeMotion(group,key,source,fn,nativeAttach){
+  reg(group,key,source,'glyph',function(c){
+    var sampler=motionSampler(group,fn,c);
+    if(typeof nativeAttach==='function')sampler._jzNative=[nativeAttach];
+    return sampler;
+  });
+}
 function mv(e,along,cross){return e.node.vertical?{dx:-cross,dy:along}:{dx:along,dy:cross};}
 function order(g,gs,e){var total=Array.from(String((e.node.cutText)||e.node.text||'').replace(/\n/g,'')).length,solo=gs.length===1&&total>1;return solo?clamp((e.node.mi||0)/(total-1)):gs.length>1?g.i/(gs.length-1):0;}
-return {E:E,T:T,D:D,clamp:clamp,mix:mix,signed:signed,random:random,rr:rr,rs:rs,hash:hash,hash01:function(){return N.random.apply(null,arguments);},noise:noise,noise1:noise,reg:reg,camera:camera,motion:motionRecipe,env:env,beat:beat,rows:rows,bounds:bounds,mv:mv,order:order,stagger:function(p,k,spread){return clamp((p-spread*k)/(1-spread));}};
+return {E:E,T:T,D:D,clamp:clamp,mix:mix,signed:signed,random:random,rr:rr,rs:rs,hash:hash,hash01:function(){return N.random.apply(null,arguments);},noise:noise,noise1:noise,reg:reg,camera:camera,motion:motionRecipe,nativeMotion:nativeMotion,env:env,beat:beat,rows:rows,bounds:bounds,mv:mv,order:order,stagger:function(p,k,spread){return clamp((p-spread*k)/(1-spread));}};
 })(JZNative,JZComponents);

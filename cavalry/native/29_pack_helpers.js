@@ -554,6 +554,24 @@ function cloneCutSubtree(graph, ctx, label, start, end, extraLayerIds) {
   return { rigId: rigId, paintables: clonedPaintables };
 }
 
+/* Single group-level instance for transitions that only move or mask the whole cut.
+ * Instead of recursively copying every child, the cut group null itself is wired to one
+ * Duplicator (count 1, size 0) under a fresh rig; callers animate/mask the Duplicator and
+ * keep cloneCutSubtree whenever a copy needs independent child geometry. Passing a null as
+ * a Duplicator input is unverified on the host, so options.hostProfile.duplicator === false
+ * returns null and every caller must fall back to cloneCutSubtree. */
+function cloneCutAsDuplicator(graph, ctx, label, start, end, extraLayerIds, options) {
+  if (options && options.hostProfile && options.hostProfile.duplicator === false) return null;
+  var srcId = ctx.layerIds && ctx.layerIds[0];
+  var src = srcId && graph.byId[srcId];
+  if (!src || src.type !== 'null') return null;
+  var rigId = graph.add('null', ctx.cut.id + ' / ' + label + ' rig', src.parent, start, end, {});
+  var dupId = C.duplicator(graph, { start: start, end: end }, ctx.cut.id + ' / ' + label + ' dup', rigId,
+    srcId, 'linearDistribution', { 'generator.count': 1, 'generator.size': 0, 'generator.direction': 1 });
+  if (extraLayerIds) { extraLayerIds.push(rigId); extraLayerIds.push(dupId); }
+  return { rigId: rigId, dupId: dupId, sourceId: srcId, paintables: paintablesOf(graph, ctx) };
+}
+
 /* Extend C.text once to materialize node._jzTwins and node._jzPost after glyph layers are created. */
 var prevText = C.text;
 C.text = function (graph, cut, node, parent, options, sampler) {
@@ -561,6 +579,8 @@ C.text = function (graph, cut, node, parent, options, sampler) {
   if (!node || !ids.length) return ids;
   var gs = null;
   if (Array.isArray(node._jzTwins) && node._jzTwins.length) {
+    /* Every current _jzTwins spec runs a per-glyph setup (staggered position/scale/stroke),
+       which one group Duplicator cannot express, so the cloneLayer path stays authoritative. */
     gs = V.glyphs(Object.assign({}, { options: options }, { cut: cut }), node);
     node._jzTwins.forEach(function (spec) {
       ids.forEach(function (srcId, idx) {
@@ -1186,7 +1206,7 @@ return {
   wordsOf: wordsOf, wrapCutRig: wrapCutRig, transWindow: transWindow, extendCut: extendCut,
   clipCut: clipCut, multiClipCut: multiClipCut, paintablesOf: paintablesOf,
   scaleCutAlphaDuring: scaleCutAlphaDuring, hideCutDuring: hideCutDuring,
-  multiClip: multiClip, cloneCutSubtree: cloneCutSubtree,
+  multiClip: multiClip, cloneCutSubtree: cloneCutSubtree, cloneCutAsDuplicator: cloneCutAsDuplicator,
   decU: decU, decMG: decMG, decBB: decBB, hitBB: hitBB, cornerSpot: cornerSpot, nearBB: nearBB,
   freeBand: freeBand, clearOf: clearOf, placeBackFrom: placeBackFrom,
   segCmds: segCmds, polyCmds: polyCmds, rectCmds: rectCmds, dotCmds: dotCmds, ringCmds: ringCmds,

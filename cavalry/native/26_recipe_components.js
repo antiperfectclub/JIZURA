@@ -248,8 +248,9 @@ function glyphLayoutMatches(node, options) {
 function tryCompactText(graph, cut, node, parent, options, sampler) {
   var hp = options && options.hostProfile || {};
   if (hp.subMesh === false) return null;
+  var tracked = Math.abs(node.track || 0) > EPS && hp.compactTracked !== true;
   if (node.vertical || !hasUniformHorizontalGlyphs(node) || !glyphLayoutMatches(node, options) ||
-      Math.abs(node.track || 0) > EPS ||
+      tracked ||
       (node._jzPost && node._jzPost.length) || (node._jzTwins && node._jzTwins.length)) return null;
   /* A recipe may hand the sampler a native behaviour recipe instead of baked per-character
      keys; `_jzNativeOnly` skips the curve matching entirely. */
