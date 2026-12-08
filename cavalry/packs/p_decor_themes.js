@@ -25,7 +25,8 @@ function wrap(v, m) { return ((v % m) + m) % m; }
 function rr(a, b, s, i, k) { return a + (b - a) * R.hash01(s, i, k); }
 function rs(s, i, k) { return R.hash01(s, i, k) * 2 - 1; }
 function useDup(c) {
-  return !(c.options && c.options.hostProfile && c.options.hostProfile.duplicator === false);
+  var hp = (c.options && c.options.hostProfile) || {};
+  return hp.duplicator !== false && hp.subMesh !== false;
 }
 function cutText(c) {
   var src = c.cut.source || {}, n0 = c.cut.nodes && c.cut.nodes[0];

@@ -14,7 +14,8 @@ function reg(key, build) {
 }
 
 function useDup(c) {
-  return !(c.options && c.options.hostProfile && c.options.hostProfile.duplicator === false);
+  var hp = (c.options && c.options.hostProfile) || {};
+  return hp.duplicator !== false && hp.subMesh !== false;
 }
 
 function acc(c) { return H.accCol(c.sc, c.sc.bg, false); }
