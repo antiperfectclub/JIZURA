@@ -34,11 +34,22 @@ function motionRecipe(group,key,source,fn){
   reg(group,key,source,'glyph',function(c){return motionSampler(group,fn,c);});
 }
 /* Same sampler contract as motion(), plus an optional native behaviour recipe that
-   C.textSubMesh can attach to the Sub-Mesh instead of baking those keys. */
-function nativeMotion(group,key,source,fn,nativeAttach){
+   C.textSubMesh can attach to the Sub-Mesh instead of baking those keys. `nativeAttach`
+   is a factory `(c) => attach(ctx)`; `baseFn` is the reduced curve used for compaction
+   (e.g. identity for a hold whose periodic motion lives in behaviours). */
+function nativeMotion(group,key,source,fn,nativeAttach,baseFn){
   reg(group,key,source,'glyph',function(c){
-    var sampler=motionSampler(group,fn,c);
-    if(typeof nativeAttach==='function')sampler._jzNative=[nativeAttach];
+    var hp=(c.options&&c.options.hostProfile)||{};
+    var nativeOK=hp.duplicator!==false&&hp.subMesh!==false;
+    var useBase=nativeOK&&typeof baseFn==='function';
+    var sampler=motionSampler(group,useBase?baseFn:fn,c);
+    if(nativeOK&&typeof nativeAttach==='function'){
+      var attach=nativeAttach(c);
+      if(typeof attach==='function'){
+        sampler._jzNative=[attach];
+        if(useBase){sampler._jzNativeOnly=true;sampler._jzBase=baseFn;}
+      }
+    }
     return sampler;
   });
 }

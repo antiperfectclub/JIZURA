@@ -293,7 +293,18 @@ function compile(a,options){
          wire native behaviours instead of baking those characters. */
       effects.forEach(function(fn){
         if(fn&&Array.isArray(fn._jzNative))animate._jzNative=(animate._jzNative||[]).concat(fn._jzNative);
+        if(fn&&fn._jzNativeOnly)animate._jzNativeOnly=true;
       });
+      if(animate._jzNativeOnly){
+        /* Base curve = every non-native effect plus each native effect's base sampler. */
+        animate._jzBase=function(s,g,gs,f){
+          effects.forEach(function(fn){
+            if(typeof fn!=='function')return;
+            if(typeof fn._jzBase==='function')fn._jzBase(s,g,gs,f);
+            else if(!fn._jzNativeOnly)fn(s,g,gs,f);
+          });
+        };
+      }
       var layerCount=graph.layers.length, edgeCount=graph.edges.length, ids;
       try{
         ids=C.text(graph,cut,node,cam,options,animate);

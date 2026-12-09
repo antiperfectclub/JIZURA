@@ -252,12 +252,12 @@ function tryCompactText(graph, cut, node, parent, options, sampler) {
   if (node.vertical || !hasUniformHorizontalGlyphs(node) || !glyphLayoutMatches(node, options) ||
       tracked ||
       (node._jzPost && node._jzPost.length) || (node._jzTwins && node._jzTwins.length)) return null;
-  /* A recipe may hand the sampler a native behaviour recipe instead of baked per-character
-     keys; `_jzNativeOnly` skips the curve matching entirely. */
+  /* A nativeMotion sampler carries attach callbacks. `_jzNativeOnly` means the sampler's
+     own curve is the base motion only (enter/exit + hold envelope) and the periodic hold
+     lives in native behaviours, so curve matching runs on `_jzBase` instead. */
   var nativeHooks = Array.isArray(sampler && sampler._jzNative) ? sampler._jzNative : null;
-  if (nativeHooks && nativeHooks.length && sampler._jzNativeOnly) {
-    return C.textSubMesh(graph, cut, node, parent, options, null, 0, nativeHooks);
-  }
+  var nativeOnly = !!(nativeHooks && nativeHooks.length && sampler._jzNativeOnly);
+  var motion = nativeOnly && typeof sampler._jzBase === 'function' ? sampler._jzBase : sampler;
   var gs = C.glyphs(node, C.font(node, options));
   var start = Math.max(cut.start, cut.origin + (node.delayFrames || 0)), end = cut.end;
   if (start >= end || gs.length < 2 || end - start > 1200) return null;
@@ -266,7 +266,7 @@ function tryCompactText(graph, cut, node, parent, options, sampler) {
     var row = [];
     for (var f = start; f < end; f++) {
       var s = state();
-      sampler(s, gs[gi], gs, f);
+      motion(s, gs[gi], gs, f);
       if (s.clipPolygon || (s.blur || 0) > EPS || s.ch != null || s.color) return null;
       row.push(s);
     }
