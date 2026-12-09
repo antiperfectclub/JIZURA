@@ -4,6 +4,10 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, DEG = H.DEG, TAU = H.TAU;
 
+function useDup(c) {
+  var hp = (c.options && c.options.hostProfile) || {};
+  return hp.duplicator !== false && hp.subMesh !== false;
+}
 function reg(key, fn) {
   N.register('layout', key, {
     source: 'src/11p_x2_layA.js (' + key + ')',
@@ -167,7 +171,21 @@ reg('xaWaybill', function (c) {
   H.line(c, 'Waybill div1', [[x0, y0 + ph * 0.25], [x0 + pw, y0 + ph * 0.25]], C0.text, 2, 0.8);
   H.line(c, 'Waybill div2', [[x0 + pw * 0.65, y0], [x0 + pw * 0.65, y0 + ph]], C0.text, 2, 0.8);
   H.addText(c, 'Waybill code', 'WAYBILL #' + H.layLineNo(c), x0 + pw * 0.05, y0 + ph * 0.13, smallSize(c), { font: monoFont(c), align: 'left', color: sc.accent }, envAlpha(c, 0.06, 0.25));
-  for (var b = 0; b < 8; b++) H.layRectAt(c, 'WB bar ' + b, x0 + pw * 0.72 + b * pw * 0.032, y0 + ph * 0.6, 3, ph * 0.36, { fill: C0.text, alpha: 0.8 }, envAlpha(c, 0.1, 0.25, 0.8));
+  if (useDup(c)) {
+    /* One barcode bar + linearDistribution replaces the eight identical bars. */
+    var barSrc = C.shape(c.graph, c.cut, c.cut.id + ' / WB bar source', c.parent,
+      G.rect(-1.5, -ph * 0.18, 3, ph * 0.36), { fill: C0.text, alpha: 0.8 });
+    c.graph.byId[barSrc].attrs.hidden = true;
+    var barDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / WB bars', c.parent, barSrc, 'linearDistribution', {
+      'generator.count': 8, 'generator.size': 7 * pw * 0.032, 'generator.direction': 0,
+      position: H.toScene(c, x0 + pw * 0.72 + 3.5 * pw * 0.032, y0 + ph * 0.6)
+    });
+    C.sample(c.graph, barDup, c.cut.start, c.cut.end, function (f) {
+      return { alpha: envAlpha(c, 0.1, 0.25, 0.8)(null, f).a };
+    });
+  } else {
+    for (var b = 0; b < 8; b++) H.layRectAt(c, 'WB bar ' + b, x0 + pw * 0.72 + b * pw * 0.032, y0 + ph * 0.6, 3, ph * 0.36, { fill: C0.text, alpha: 0.8 }, envAlpha(c, 0.1, 0.25, 0.8));
+  }
   var txt = H.laySplitLines(H.layText(c), 7), sz = Math.min(H.layFitSize(c, txt, pw * 0.56, ph * 0.5), u * 0.12);
   H.laySetNodes(c, [{ text: txt, size: sz, x: x0 + pw * 0.32, y: y0 + ph * 0.62, color: C0.text }]);
 });

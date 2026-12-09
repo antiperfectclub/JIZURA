@@ -4,6 +4,10 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, DEG = H.DEG, TAU = H.TAU;
 
+function useDup(c) {
+  var hp = (c.options && c.options.hostProfile) || {};
+  return hp.duplicator !== false && hp.subMesh !== false;
+}
 function reg(key, fn, diffs) {
   N.register('layout', key, {
     source: 'src/11p_layoutsC.js (' + key + ')',
@@ -210,8 +214,26 @@ reg('swissGrid', function (c) {
   var W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = uMin(c), port = isPort(c);
   var cols = port ? 3 : 4, rows = port ? 4 : 3, mx = W * 0.08, my = Hh * 0.1;
   var gw = W - mx * 2, gh = Hh - my * 2, cw = gw / cols, ch = gh / rows, lw = Math.max(1, u * 0.0014);
-  for (var i = 0; i <= cols; i++) H.line(c, 'Grid V ' + i, [[mx + i * cw, my], [mx + i * cw, my + gh]], sc.sub, lw, 0.35);
-  for (var j = 0; j <= rows; j++) H.line(c, 'Grid H ' + j, [[mx, my + j * ch], [mx + gw, my + j * ch]], sc.sub, lw, 0.35);
+  if (useDup(c)) {
+    /* One vertical + one horizontal rule source replace the 5+4 grid line layers. */
+    var vSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Grid V source', c.parent,
+      G.rect(-lw / 2, -gh / 2, lw, gh), { fill: sc.sub, alpha: 0.35 });
+    c.graph.byId[vSrc].attrs.hidden = true;
+    C.duplicator(c.graph, c.cut, c.cut.id + ' / Grid V', c.parent, vSrc, 'linearDistribution', {
+      'generator.count': cols + 1, 'generator.size': cols * cw, 'generator.direction': 0,
+      position: H.toScene(c, mx + cols * cw / 2, my + gh / 2)
+    });
+    var hSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Grid H source', c.parent,
+      G.rect(-gw / 2, -lw / 2, gw, lw), { fill: sc.sub, alpha: 0.35 });
+    c.graph.byId[hSrc].attrs.hidden = true;
+    C.duplicator(c.graph, c.cut, c.cut.id + ' / Grid H', c.parent, hSrc, 'linearDistribution', {
+      'generator.count': rows + 1, 'generator.size': rows * ch, 'generator.direction': 1,
+      position: H.toScene(c, mx + gw / 2, my + rows * ch / 2)
+    });
+  } else {
+    for (var i = 0; i <= cols; i++) H.line(c, 'Grid V ' + i, [[mx + i * cw, my], [mx + i * cw, my + gh]], sc.sub, lw, 0.35);
+    for (var j = 0; j <= rows; j++) H.line(c, 'Grid H ' + j, [[mx, my + j * ch], [mx + gw, my + j * ch]], sc.sub, lw, 0.35);
+  }
   var shapeCol = H.layPlateCol(sc, [sc.accent, sc.ink], sc.bg, 1.5);
   if (H.laySeed(c) % 2 === 0) {
     H.layCircleAt(c, 'Swiss disc', mx + cw * (cols - 0.5), my + ch * 0.5, Math.min(cw, ch) * 0.38, Math.min(cw, ch) * 0.38, { fill: shapeCol, alpha: 0.92 }, envAlpha(c, 0.08, 0.35, 0.92));
@@ -413,9 +435,20 @@ reg('letterPaper', function (c) {
   var C0 = cardPal(sc), m = pw * 0.08, vert = !H.layHasLatin(H.layText(c)) && H.laySeed(c) % 2 === 0;
   H.layPaper(c, 'Letter sheet', x0, y0, pw, ph, 2, C0.fill, C0.edge, 0.01, envAlpha(c, 0, 0.35));
   H.layRRect(c, 'Letter frame', x0 + m * 0.5, y0 + m * 0.5, pw - m, ph - m, 0, { stroke: sc.accent, width: 1.5, alpha: 0.6 }, envAlpha(c, 0.06, 0.3, 0.6));
-  for (var i = 1; i <= 5; i++) {
-    var ry = y0 + m + (ph - m * 2) * (i / 6);
-    H.line(c, 'Stationery rule ' + i, [[x0 + m, ry], [x0 + pw - m, ry]], C0.line, 1, 0.38);
+  if (useDup(c)) {
+    /* One rule source + linearDistribution replaces the five stationery rules. */
+    var rSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Stationery rule source', c.parent,
+      G.rect(-(pw - m * 2) / 2, -0.5, pw - m * 2, 1), { fill: C0.line, alpha: 0.38 });
+    c.graph.byId[rSrc].attrs.hidden = true;
+    C.duplicator(c.graph, c.cut, c.cut.id + ' / Stationery rules', c.parent, rSrc, 'linearDistribution', {
+      'generator.count': 5, 'generator.size': 4 * (ph - m * 2) / 6, 'generator.direction': 1,
+      position: H.toScene(c, x0 + pw / 2, y0 + m + 3 * (ph - m * 2) / 6)
+    });
+  } else {
+    for (var i = 1; i <= 5; i++) {
+      var ry = y0 + m + (ph - m * 2) * (i / 6);
+      H.line(c, 'Stationery rule ' + i, [[x0 + m, ry], [x0 + pw - m, ry]], C0.line, 1, 0.38);
+    }
   }
   var disp = vert ? H.layStrip(H.layText(c)) : H.laySplitLines(H.layText(c), 10);
   var size = Math.min(H.layFitSize(c, disp, pw - m * 2.4, ph - m * 2.4, { font: serifFont(c), vertical: vert, lead: 1.3 }), u * 0.12);

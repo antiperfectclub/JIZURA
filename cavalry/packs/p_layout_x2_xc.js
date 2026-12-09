@@ -4,6 +4,10 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, DEG = H.DEG, TAU = H.TAU;
 
+function useDup(c) {
+  var hp = (c.options && c.options.hostProfile) || {};
+  return hp.duplicator !== false && hp.subMesh !== false;
+}
 function reg(key, fn) {
   N.register('layout', key, {
     source: 'src/11p_x2_layC.js (' + key + ')',
@@ -205,8 +209,26 @@ reg('xcSheet', function (c) {
   var W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = uMin(c);
   var gw = W * 0.8, gh = Hh * 0.62, x0 = (W - gw) / 2, y0 = (Hh - gh) / 2, cols = 4, rows = 4;
   H.layRRect(c, 'Sheet outer', x0, y0, gw, gh, 2, { stroke: sc.sub, width: 1.5, alpha: 0.65 }, envAlpha(c, 0, 0.3, 0.65));
-  for (var i = 1; i < cols; i++) H.line(c, 'Sheet V ' + i, [[x0 + gw * (i / cols), y0], [x0 + gw * (i / cols), y0 + gh]], sc.sub, 1, 0.4);
-  for (var j = 1; j < rows; j++) H.line(c, 'Sheet H ' + j, [[x0, y0 + gh * (j / rows)], [x0 + gw, y0 + gh * (j / rows)]], sc.sub, 1, 0.4);
+  if (useDup(c)) {
+    /* One vertical + one horizontal rule source replace the six sheet grid lines. */
+    var sv = C.shape(c.graph, c.cut, c.cut.id + ' / Sheet V source', c.parent,
+      G.rect(-0.5, -gh / 2, 1, gh), { fill: sc.sub, alpha: 0.4 });
+    c.graph.byId[sv].attrs.hidden = true;
+    C.duplicator(c.graph, c.cut, c.cut.id + ' / Sheet V', c.parent, sv, 'linearDistribution', {
+      'generator.count': cols - 1, 'generator.size': (cols - 2) * gw / cols, 'generator.direction': 0,
+      position: H.toScene(c, x0 + gw * 2 / cols, y0 + gh / 2)
+    });
+    var sh = C.shape(c.graph, c.cut, c.cut.id + ' / Sheet H source', c.parent,
+      G.rect(-gw / 2, -0.5, gw, 1), { fill: sc.sub, alpha: 0.4 });
+    c.graph.byId[sh].attrs.hidden = true;
+    C.duplicator(c.graph, c.cut, c.cut.id + ' / Sheet H', c.parent, sh, 'linearDistribution', {
+      'generator.count': rows - 1, 'generator.size': (rows - 2) * gh / rows, 'generator.direction': 1,
+      position: H.toScene(c, x0 + gw / 2, y0 + gh * 2 / rows)
+    });
+  } else {
+    for (var i = 1; i < cols; i++) H.line(c, 'Sheet V ' + i, [[x0 + gw * (i / cols), y0], [x0 + gw * (i / cols), y0 + gh]], sc.sub, 1, 0.4);
+    for (var j = 1; j < rows; j++) H.line(c, 'Sheet H ' + j, [[x0, y0 + gh * (j / rows)], [x0 + gw, y0 + gh * (j / rows)]], sc.sub, 1, 0.4);
+  }
   H.layRRect(c, 'Sheet active', x0 + gw * 0.25, y0 + gh * 0.25, gw * 0.5, gh * 0.5, 0, { stroke: sc.accent, width: 3, alpha: 1 }, envAlpha(c, 0.06, 0.25));
   var txt = H.laySplitLines(H.layText(c), 8), sz = Math.min(H.layFitSize(c, txt, gw * 0.45, gh * 0.4), u * 0.13);
   H.laySetNodes(c, [{ text: txt, font: monoFont(c), size: sz, x: W / 2, y: Hh / 2, color: sc.fg }]);
