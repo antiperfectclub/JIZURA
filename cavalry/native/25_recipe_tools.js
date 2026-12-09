@@ -42,12 +42,13 @@ function nativeMotion(group,key,source,fn,nativeAttach,baseFn){
     var hp=(c.options&&c.options.hostProfile)||{};
     var nativeOK=hp.duplicator!==false&&hp.subMesh!==false;
     var useBase=nativeOK&&typeof baseFn==='function';
-    var sampler=motionSampler(group,useBase?baseFn:fn,c);
+    var baseSampler=useBase?motionSampler(group,baseFn,c):null;
+    var sampler=baseSampler||motionSampler(group,fn,c);
     if(nativeOK&&typeof nativeAttach==='function'){
       var attach=nativeAttach(c);
       if(typeof attach==='function'){
         sampler._jzNative=[attach];
-        if(useBase){sampler._jzNativeOnly=true;sampler._jzBase=baseFn;}
+        if(useBase){sampler._jzNativeOnly=true;sampler._jzBase=baseSampler;}
       }
     }
     return sampler;

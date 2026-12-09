@@ -1,15 +1,22 @@
 /* Core exit recipes (40 recipes). Source math: ae/p_exit1.jsx, p_exit2.jsx (read-only). */
-(function (N, R, V) {
+(function (N, R, V, C) {
 'use strict';
-var E = R.E, cl = R.clamp, mix = R.mix, st = R.stagger, TAU = R.T, PI = Math.PI, rand = N.random;
+var E = R.E, cl = R.clamp, mix = R.mix, TAU = R.T, PI = Math.PI, rand = N.random;
 
-function reg(k, fn, diffs) {
+/* Fractional per-glyph delays cannot be represented by tryCompactText's integer frame
+   match. `noDelay` makes the base curve the first glyph's curve, and the native hook adds
+   one shapeTimeOffset Stagger with the fractional span in frames. */
+var noDelay = false, st0 = R.stagger;
+function st(p, k, spread) { return st0(p, noDelay ? 0 : k, spread); }
+
+function reg(k, fn, diffs, nativeSpread) {
+  if (typeof diffs === 'number') { nativeSpread = diffs; diffs = null; }
   N.register('exit', k, {
     source: 'ae/p_exit1.jsx, p_exit2.jsx / exit:' + k,
     scope: 'glyph',
     differences: diffs || [],
     build: function (c) {
-      return function (s, g, gs, frame) {
+      var sampler = function (s, g, gs, frame) {
         var env = V.envelope(c, c.node, frame), p = env.pout;
         var e = { W: c.comp.width, H: c.comp.height, size: c.node.size, seed: c.node.seed == null ? ((c.cut.source || {}).seed || 1) : c.node.seed,
           vertical: !!c.node.vertical, M: R.env(c, frame).M, step: Math.floor(env.t * 24 + 1e-6) };
@@ -23,6 +30,20 @@ function reg(k, fn, diffs) {
         if (o.clipPolygon) s.clipPolygon = o.clipPolygon;
         if (o.blur != null) s.blur = (s.blur || 0) + o.blur;
       };
+      var hp = (c.options && c.options.hostProfile) || {};
+      if (nativeSpread && hp.duplicator !== false && hp.subMesh !== false) {
+        var cut = c.cut;
+        sampler._jzNative = [function (ctx) {
+          C.stagger(ctx.graph, cut, cut.id + ' / ' + k + ' fractional stagger', ctx.meshId,
+            0, nativeSpread * cut.inFrames, ctx.meshId, 'shapeTimeOffset');
+        }];
+        sampler._jzNativeOnly = true;
+        sampler._jzBase = function (s, g, gs, frame) {
+          noDelay = true;
+          try { sampler(s, g, gs, frame); } finally { noDelay = false; }
+        };
+      }
+      return sampler;
     }
   });
 }
@@ -39,7 +60,7 @@ reg('backspace', function (p, g, gs) {
 reg('balloonOff', function (p, g, gs, e) {
   var q = st(p, lr(g, gs), 0.4), k = E.inCubic(q);
   return { dy: -k * e.H * 0.35, s: 1 + k * 0.4, a: 1 - k };
-});
+}, 0.4);
 reg('blindsClose', function (p, g, gs) {
   var q = st(p, (g.i % 3) / 2, 0.3), v = 1 - E.inCubic(q);
   return { sy: Math.max(0.02, v), a: v };
@@ -63,7 +84,7 @@ reg('clapShut', function (p, g, gs, e) {
 reg('clockOut', function (p, g, gs) {
   var q = st(p, lr(g, gs), 0.55), k = E.inCubic(q);
   return { rot: -k * 90, s: Math.max(0.05, 1 - k * 0.6), a: 1 - k };
-});
+}, 0.55);
 reg('collapse', function (p, g, gs, e) {
   var k = E.inCubic(p);
   return { dy: k * e.size * 0.6, sy: Math.max(0.02, 1 - k * 0.95), sx: 1 + k * 0.3, a: 1 - k };
@@ -79,7 +100,7 @@ reg('dissolve', function (p, g, gs, e) {
 reg('dominoOut', function (p, g, gs, e) {
   var q = st(p, lr(g, gs), 0.55), k = E.inCubic(q);
   return { rot: k * 75, dx: k * e.size * 0.6, a: 1 - k };
-});
+}, 0.55);
 reg('drift', function (p, g, gs, e) {
   var k = E.inCubic(p);
   return { dx: k * e.W * 0.14, dy: -k * e.size * 0.5, a: 1 - k };
@@ -87,7 +108,7 @@ reg('drift', function (p, g, gs, e) {
 reg('echoOut', function (p, g, gs, e) {
   var q = st(p, lr(g, gs), 0.45), k = E.inCubic(q);
   return { s: 1 + k * 0.35, dx: k * e.size * 0.8, a: 1 - k };
-});
+}, 0.45);
 reg('explode', function (p, g, gs, e) {
   var q = st(p, rand(e.seed, g.i, 43), 0.35), k = E.inCubic(q);
   var ang = rand(e.seed, g.i, 44) * TAU, d = e.W * (0.25 + 0.35 * rand(e.seed, g.i, 45));
@@ -104,11 +125,11 @@ reg('fanClose', function (p, g, gs, e) {
 reg('flipOutX', function (p, g, gs) {
   var q = st(p, lr(g, gs), 0.35), v = Math.max(0.02, 1 - E.inCubic(q));
   return { sy: v, a: v };
-});
+}, 0.35);
 reg('flipOutY', function (p, g, gs) {
   var q = st(p, lr(g, gs), 0.35), v = Math.max(0.02, 1 - E.inCubic(q));
   return { sx: v, a: v };
-});
+}, 0.35);
 reg('foldOut', function (p, g, gs) {
   var q = st(p, ctr(g, gs), 0.4), v = Math.max(0.03, 1 - E.inCubic(q));
   return { sy: v, dy: (1 - v) * g.h * 0.5, a: v };
@@ -138,7 +159,7 @@ reg('melt', function (p, g, gs, e) {
 reg('peelOff', function (p, g, gs, e) {
   var q = st(p, lr(g, gs), 0.5), k = E.inCubic(q);
   return { dx: k * e.size * 1.5, dy: -k * e.size * 0.9, rot: k * 35, a: 1 - k };
-});
+}, 0.5);
 reg('popOut', function (p) {
   var v = p < 0.25 ? 1 + (p / 0.25) * 0.25 : Math.max(0.02, 1.25 - E.inCubic((p - 0.25) / 0.75) * 1.25);
   return { s: v, a: 1 - E.inCubic(p) };
@@ -150,7 +171,7 @@ reg('riseOut', function (p, g, gs, e) {
 reg('rollOff', function (p, g, gs, e) {
   var q = st(p, lr(g, gs), 0.45), k = E.inCubic(q);
   return { dx: k * e.W * 0.25, rot: k * 360, a: 1 - k };
-});
+}, 0.45);
 reg('sinkMask', function (p, g, gs, e) {
   var b = padBox(gs, e.size * 0.3), y = mix(b.y0, b.y1, E.inCubic(p));
   return { dy: E.inCubic(p) * e.size * 0.45, clipPolygon: V.polygon(b.x0 - 200, y, b.x1 + 200, b.y1 + 200), a: 1 - p * 0.2 };
@@ -189,4 +210,4 @@ reg('twist', function (p) {
   var k = E.inCubic(p);
   return { rot: k * 180, sx: Math.max(0.02, 1 - k), sy: Math.max(0.02, 1 - k * 0.6), a: 1 - k };
 });
-})(JZNative, JZRecipeTools, JZRecipeComponents);
+})(JZNative, JZRecipeTools, JZRecipeComponents, JZComponents);
