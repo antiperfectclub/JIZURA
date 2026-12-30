@@ -4,6 +4,11 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, TAU = H.TAU, DEG = H.DEG;
 
+function useNative(c) {
+  var hp = c.options && c.options.hostProfile;
+  return !(hp && (hp.duplicator === false || hp.subMesh === false));
+}
+
 function reg(key, layerType, build) {
   N.register('decor', key, {
     source: 'src/11p_decorB.js DEF.' + key,
@@ -848,6 +853,21 @@ reg('rainRipples', 'back', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c);
   var col = dark(c) ? sc.fg : sc.sub, kCol = dark(c) ? 0.55 : 0.6, seed = H.p(P, 'seed', c.cut.seed || 83);
   var Nn = 8 + (H.p(P, 'n', 0) | 0) * 2;
+  if (useNative(c)) {
+    var rig = c.graph.add('null', c.cut.id + ' / Rain ripples rig', c.parent, c.cut.start, c.cut.end, {});
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Rain ripple source', rig,
+      G.ellipse(0, 0, 1, 0.28), { stroke: col, width: Math.max(1, 1.1 * u), alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Rain ripples', rig, src, 'randomDistribution', {
+      'generator.count': Nn, 'generator.size': [W * 0.9, Hh * 0.34], 'generator.randomSeed': seed,
+      position: H.toScene(c, W / 2, Hh * 0.8)
+    });
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Rain ripple size', rig, 50 * u, 150 * u, seed, dup, 'shapeScale');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Rain ripple phase', dup, 0, 0.6 * c.comp.fps, dup, 'shapeTimeOffset');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Rain ripple pulse', rig,
+      { frequency: 0.55, amplitude: 0.4, offset: 0.6 }, dup, 'shapeOpacity');
+    C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) { return { alpha: inE(R.env(c, f), 0.4) * outE(R.env(c, f)) }; });
+  } else {
   for (var i = 0; i < Nn; i++) {
     (function (idx) {
       var x = W * R.rr(0.05, 0.95, seed, idx, 3), ff = R.random(seed, idx, 4), y = mix(Hh * 0.62, Hh * 0.96, ff);
@@ -861,6 +881,7 @@ reg('rainRipples', 'back', function (c) {
       });
     })(i);
   }
+  }
   return { ripples: Nn };
 });
 
@@ -868,6 +889,21 @@ reg('rainRipples', 'back', function (c) {
 reg('bubbles', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c), m = H.decMG(c), bb = H.decBB(c);
   var Nn = Math.min(12, 7 + (H.p(P, 'n', 0) | 0) * 2), seed = H.p(P, 'seed', c.cut.seed || 89);
+  if (useNative(c)) {
+    var rig = c.graph.add('null', c.cut.id + ' / Bubbles rig', c.parent, c.cut.start, c.cut.end, {});
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Bubble source', rig,
+      G.ellipse(0, 0, 27 * u, 27 * u), { stroke: sc.fg, width: Math.max(1, 1.2 * u), alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Bubbles', rig, src, 'randomDistribution', {
+      'generator.count': Nn, 'generator.size': [W - 2 * m, Hh], 'generator.randomSeed': seed
+    });
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Bubble size', rig, 0.55, 1.45, seed, dup, 'shapeScale');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Bubble shimmer', rig,
+      { frequency: 0.3, amplitude: 0.18, offset: 0.82 }, dup, 'shapeOpacity');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Bubble drift', rig,
+      { frequency: 0.12, amplitude: 16 * u }, dup, 'shapePosition.x');
+    C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) { return { 'position.y': -R.env(c, f).ltb * 70 * u, alpha: outE(R.env(c, f)) }; });
+  } else {
   for (var i = 0; i < Nn; i++) {
     (function (idx) {
       var Rr = (14 + R.random(seed, idx, 3) * 26) * u, x0 = m + (W - 2 * m) * R.random(seed, idx, 5), v = (50 + R.random(seed, idx, 4) * 50) * u;
@@ -880,6 +916,7 @@ reg('bubbles', 'front', function (c) {
         return { 'position.x': sp[0], 'position.y': sp[1], alpha: 0.7 * al * outE(env) };
       });
     })(i);
+  }
   }
   return { bubbles: Nn };
 });
@@ -931,6 +968,24 @@ reg('dandelion', 'front', function (c) {
 reg('fireflies', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c), m = H.decMG(c), bb = H.decBB(c);
   var col = acc(c), Nn = Math.min(12, 8 + (H.p(P, 'n', 0) | 0) * 2), seed = H.p(P, 'seed', c.cut.seed || 103);
+  if (useNative(c)) {
+    var rig = c.graph.add('null', c.cut.id + ' / Fireflies rig', c.parent, c.cut.start, c.cut.end, {});
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Firefly source', rig,
+      G.ellipse(0, 0, 4 * u, 4 * u), { fill: col, alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Fireflies', rig, src, 'randomDistribution', {
+      'generator.count': Nn, 'generator.size': [W - 2 * m, Hh - 2 * m], 'generator.randomSeed': seed
+    });
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Firefly palette', rig, [col, sc.fg], dup, 'colors');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Firefly pulse', rig,
+      { frequency: 1.2, amplitude: 0.45, offset: 0.55 }, dup, 'shapeOpacity');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Firefly drift', rig,
+      { frequency: 0.2, amplitude: 12 * u }, dup, 'shapePosition.x');
+    C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
+      var env = R.env(c, f);
+      return { alpha: cl(env.lt / 0.4) * outE(env) };
+    });
+  } else {
   for (var i = 0; i < Nn; i++) {
     (function (idx) {
       var fid = C.shape(c.graph, c.cut, c.cut.id + ' / Firefly ' + idx, c.parent, G.ellipse(0, 0, 4 * u, 4 * u), { fill: col, alpha: 0.9 });
@@ -944,6 +999,7 @@ reg('fireflies', 'front', function (c) {
         return { 'position.x': sp[0], 'position.y': sp[1], alpha: pulse * al * cl(env.lt / 0.4) * outE(env) };
       });
     })(i);
+  }
   }
   return { fireflies: Nn };
 });
