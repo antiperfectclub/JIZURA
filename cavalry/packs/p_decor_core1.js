@@ -4,6 +4,11 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, TAU = H.TAU, DEG = H.DEG;
 
+function useNative(c) {
+  var hp = c.options && c.options.hostProfile;
+  return !(hp && (hp.duplicator === false || hp.subMesh === false));
+}
+
 function reg(key, layerType, build) {
   N.register('decor', key, {
     source: 'src/11p_decor.js DEF.' + key,
@@ -158,14 +163,28 @@ reg('reticle', 'front', function (c) {
     var s = (2.1 - 1.1 * lock) * (1 + 0.25 * E.inCubic(env.pOut));
     return { 'scale.x': s, 'scale.y': s, rotation: -((1 - lock) * 140 + env.ltb * 16 + rotOff) };
   });
-  for (var k = 0; k < 4; k++) {
-    var pts = H.arcPts(0, 0, Rr, k * 90 - 28, k * 90 + 28, 12).map(function (pt, idx) { return [idx ? 'L' : 'M', pt[0], -pt[1]]; });
-    var aid = C.shape(c.graph, c.cut, c.cut.id + ' / Reticle arc ' + k, rig, pts, { stroke: sc.fg, width: lw, alpha: 1 });
-    C.sample(c.graph, aid, c.cut.start, c.cut.end, function (f) {
-      var env = R.env(c, f), lock = E.outExpo(cl(env.lt / 0.6));
-      var on = lock > 0.97 || env.step % 2 === 0;
-      return { alpha: cl(env.lt / 0.12) * outE(env) * (on ? 1 : 0.5) };
+  if (useNative(c)) {
+    var arcPts = H.arcPts(0, 0, Rr, -28, 28, 12).map(function (pt, idx) { return [idx ? 'L' : 'M', pt[0], -pt[1]]; });
+    var arcSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Reticle arc source', rig, arcPts, { stroke: sc.fg, width: lw, alpha: 1 });
+    c.graph.byId[arcSrc].attrs.hidden = true;
+    var arcDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Reticle arcs', rig, arcSrc, 'linearDistribution', {
+      'generator.count': 4, 'generator.size': 0, 'generator.direction': 0
     });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Reticle arc rotation', arcDup, 0, -270, arcDup, 'shapeRotation');
+    C.sample(c.graph, arcDup, c.cut.start, c.cut.end, function (f) {
+      var env = R.env(c, f);
+      return { alpha: cl(env.lt / 0.12) * outE(env) };
+    });
+  } else {
+    for (var k = 0; k < 4; k++) {
+      var pts = H.arcPts(0, 0, Rr, k * 90 - 28, k * 90 + 28, 12).map(function (pt, idx) { return [idx ? 'L' : 'M', pt[0], -pt[1]]; });
+      var aid = C.shape(c.graph, c.cut, c.cut.id + ' / Reticle arc ' + k, rig, pts, { stroke: sc.fg, width: lw, alpha: 1 });
+      C.sample(c.graph, aid, c.cut.start, c.cut.end, function (f) {
+        var env = R.env(c, f), lock = E.outExpo(cl(env.lt / 0.6));
+        var on = lock > 0.97 || env.step % 2 === 0;
+        return { alpha: cl(env.lt / 0.12) * outE(env) * (on ? 1 : 0.5) };
+      });
+    }
   }
   var ringPts = H.arcPts(0, 0, Rr * 0.62, 0, 360, 28).map(function (pt, idx) { return [idx ? 'L' : 'M', pt[0], -pt[1]]; });
   var ringId = C.shape(c.graph, c.cut, c.cut.id + ' / Reticle inner', rig, ringPts, { stroke: sc.sub, width: Math.max(1, u), alpha: 0.6 });
@@ -234,29 +253,58 @@ reg('radar', 'front', function (c) {
     var env = R.env(c, f);
     return { rotation: -((env.ltb * 150 + r0 * 360) % 360) };
   });
-  for (var k = 0; k < 6; k++) {
-    (function (idx) {
-      var an2 = -idx * 6 * DEG, w = idx ? lw : 1.6 * lw;
-      var sid = C.shape(c.graph, c.cut, c.cut.id + ' / Sweep ray ' + idx, swRig, [['M', 0, 0], ['L', Math.cos(an2) * Rr, -Math.sin(an2) * Rr]], {
-        stroke: sc.accent, width: w, alpha: baseA * (idx ? 0.35 * (1 - idx / 6) : 0.95)
-      });
-      C.sample(c.graph, sid, c.cut.start, c.cut.end, function (f) {
-        return { alpha: baseA * (idx ? 0.35 * (1 - idx / 6) : 0.95) * outE(R.env(c, f)) };
-      });
-    })(k);
+  if (useNative(c)) {
+    var lead = C.shape(c.graph, c.cut, c.cut.id + ' / Sweep ray lead', swRig,
+      [['M', 0, 0], ['L', Rr, 0]], { stroke: sc.accent, width: 1.6 * lw, alpha: baseA * 0.95 });
+    C.sample(c.graph, lead, c.cut.start, c.cut.end, function (f) { return { alpha: baseA * 0.95 * outE(R.env(c, f)) }; });
+    var raySrc = C.shape(c.graph, c.cut, c.cut.id + ' / Sweep ray source', swRig,
+      [['M', 0, 0], ['L', Math.cos(-6 * DEG) * Rr, -Math.sin(-6 * DEG) * Rr]],
+      { stroke: sc.accent, width: lw, alpha: 1 });
+    c.graph.byId[raySrc].attrs.hidden = true;
+    var rayDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Sweep rays', swRig, raySrc, 'linearDistribution', {
+      'generator.count': 5, 'generator.size': 0, 'generator.direction': 0
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Sweep ray rotation', rayDup, 0, -24, rayDup, 'shapeRotation');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Sweep ray opacity', rayDup,
+      baseA * 0.35 * (1 - 5 / 6), baseA * 0.35 * (1 - 1 / 6), rayDup, 'shapeOpacity');
+    C.sample(c.graph, rayDup, c.cut.start, c.cut.end, function (f) { return { alpha: outE(R.env(c, f)) }; });
+  } else {
+    for (var k = 0; k < 6; k++) {
+      (function (idx) {
+        var an2 = -idx * 6 * DEG, w = idx ? lw : 1.6 * lw;
+        var sid = C.shape(c.graph, c.cut, c.cut.id + ' / Sweep ray ' + idx, swRig, [['M', 0, 0], ['L', Math.cos(an2) * Rr, -Math.sin(an2) * Rr]], {
+          stroke: sc.accent, width: w, alpha: baseA * (idx ? 0.35 * (1 - idx / 6) : 0.95)
+        });
+        C.sample(c.graph, sid, c.cut.start, c.cut.end, function (f) {
+          return { alpha: baseA * (idx ? 0.35 * (1 - idx / 6) : 0.95) * outE(R.env(c, f)) };
+        });
+      })(k);
+    }
   }
   var nB = 3 + (H.p(P, 'n', 2) | 0);
-  for (var b = 0; b < nB; b++) {
-    (function (idx) {
-      var ang = R.random(seed, idx, 1) * 360, rad = R.rr(0.2, 0.9, seed, idx, 2);
-      var bx = Math.cos(ang * DEG) * Rr * rad, by = -Math.sin(ang * DEG) * Rr * rad;
-      var bid = C.shape(c.graph, c.cut, c.cut.id + ' / Radar blip ' + idx, rig, G.ellipse(bx, by, 3.6 * u, 3.6 * u), { fill: sc.fg, alpha: baseA });
-      C.sample(c.graph, bid, c.cut.start, c.cut.end, function (f) {
-        var env = R.env(c, f), sw = (env.ltb * 150 + r0 * 360) % 360;
-        var since = (((sw - ang) % 360) + 360) % 360, glow = Math.exp(-since / 70);
-        return { alpha: baseA * glow * outE(env) };
-      });
-    })(b);
+  if (useNative(c) && nB >= 4) {
+    var blipSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Radar blip source', rig,
+      G.ellipse(0, 0, 3.6 * u, 3.6 * u), { fill: sc.fg, alpha: 1 });
+    c.graph.byId[blipSrc].attrs.hidden = true;
+    var blips = C.duplicator(c.graph, c.cut, c.cut.id + ' / Radar blips', rig, blipSrc, 'randomDistribution', {
+      'generator.count': nB,
+      'generator.size': [Rr * 1.8, Rr * 1.8],
+      'generator.randomSeed': seed
+    });
+    C.sample(c.graph, blips, c.cut.start, c.cut.end, function (f) { return { alpha: baseA * outE(R.env(c, f)) }; });
+  } else {
+    for (var b = 0; b < nB; b++) {
+      (function (idx) {
+        var ang = R.random(seed, idx, 1) * 360, rad = R.rr(0.2, 0.9, seed, idx, 2);
+        var bx = Math.cos(ang * DEG) * Rr * rad, by = -Math.sin(ang * DEG) * Rr * rad;
+        var bid = C.shape(c.graph, c.cut, c.cut.id + ' / Radar blip ' + idx, rig, G.ellipse(bx, by, 3.6 * u, 3.6 * u), { fill: sc.fg, alpha: baseA });
+        C.sample(c.graph, bid, c.cut.start, c.cut.end, function (f) {
+          var env = R.env(c, f), sw = (env.ltb * 150 + r0 * 360) % 360;
+          var since = (((sw - ang) % 360) + 360) % 360, glow = Math.exp(-since / 70);
+          return { alpha: baseA * glow * outE(env) };
+        });
+      })(b);
+    }
   }
   var lineNum = pad2(((c.cut.line != null ? c.cut.line : 0) | 0) + 1);
   H.addText(c, 'Radar tag', 'RDR-' + lineNum, cx - Rr, sp.y + Rr * 2 + fs * 1.4, fs, {
@@ -871,6 +919,23 @@ reg('confetti', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c), bb = H.decBB(c);
   var seed = H.p(P, 'seed', c.cut.seed || 83), Nn = Math.min(28, 16 + (H.p(P, 'n', 1) | 0) * 4);
   var cols = [sc.accent, sc.accent2 || sc.fg, sc.fg, sc.sub], span = Hh + 80 * u;
+  if (useNative(c)) {
+    var rig = c.graph.add('null', c.cut.id + ' / Confetti rig', c.parent, c.cut.start, c.cut.end, {});
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Confetti source', rig,
+      G.rect(-8 * u, -5 * u, 16 * u, 10 * u), { fill: cols[0], alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Confetti', rig, src, 'randomDistribution', {
+      'generator.count': Nn, 'generator.size': [W, Hh], 'generator.randomSeed': seed
+    });
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Confetti scale', rig, 0.65, 1.4, seed, dup, 'shapeScale');
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Confetti rotation', rig, -180, 180, seed + 1, dup, 'shapeRotation');
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Confetti palette', rig, cols, dup, 'colors');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Confetti tumble', rig,
+      { frequency: 0.3, amplitude: 35 }, dup, 'shapeRotation');
+    C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
+      return { alpha: outE(R.env(c, f)) };
+    });
+  } else {
   for (var i = 0; i < Nn; i++) {
     (function (idx) {
       var vy = (70 + R.random(seed, idx, 2) * 110) * u, y0 = R.random(seed, idx, 3) * Hh, x0 = R.random(seed, idx, 4) * W;
@@ -886,6 +951,7 @@ reg('confetti', 'front', function (c) {
       });
     })(i);
   }
+  }
   return { count: Nn };
 });
 
@@ -894,6 +960,21 @@ reg('petals', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c), bb = H.decBB(c);
   var seed = H.p(P, 'seed', c.cut.seed || 89), Nn = Math.min(20, 10 + (H.p(P, 'n', 1) | 0) * 4), dir = P.right ? 1 : -1;
   var altCol = dark(c) ? sc.fg : sc.sub;
+  if (useNative(c)) {
+    var rig = c.graph.add('null', c.cut.id + ' / Petals rig', c.parent, c.cut.start, c.cut.end, {});
+    var cmds = PETAL.map(function (pt, j) { return [j ? 'L' : 'M', pt[0] * 24 * u, -pt[1] * 24 * u]; }).concat([['Z']]);
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Petal source', rig, cmds, { fill: sc.accent, alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Petals', rig, src, 'randomDistribution', {
+      'generator.count': Nn, 'generator.size': [W, Hh], 'generator.randomSeed': seed
+    });
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Petal scale', rig, 0.65, 1.35, seed, dup, 'shapeScale');
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Petal rotation', rig, -180, 180, seed + 1, dup, 'shapeRotation');
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Petal palette', rig, [sc.accent, altCol], dup, 'colors');
+    C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
+      return { 'position.y': -R.env(c, f).ltb * 12 * u, alpha: outE(R.env(c, f)) };
+    });
+  } else {
   for (var i = 0; i < Nn; i++) {
     (function (idx) {
       var vy = (40 + R.random(seed, idx, 2) * 60) * u, vx = dir * (30 + R.random(seed, idx, 3) * 50) * u;
@@ -910,6 +991,7 @@ reg('petals', 'front', function (c) {
         return { 'position.x': sp[0], 'position.y': sp[1], rotation: -(rot0 + env.ltb * vRot), 'scale.x': Math.max(0.01, q * (0.3 + 0.7 * Math.abs(Math.cos(env.ltb * 2 + idx)))), 'scale.y': Math.max(0.01, q), alpha: al > 0.45 ? 0.9 * outE(env) : 0 };
       });
     })(i);
+  }
   }
   return { count: Nn };
 });
@@ -990,6 +1072,33 @@ reg('bokeh', 'back', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc;
   var seed = H.p(P, 'seed', c.cut.seed || 113), Nn = Math.min(14, 8 + (H.p(P, 'n', 1) | 0) * 3), hex = (H.p(P, 'v', 0) | 0) % 2 === 1;
   var M = Math.min(W, Hh), cols = [sc.accent, sc.accent2 || sc.fg, sc.fg], dkMul = dark(c) ? 1 : 0.55;
+  if (useNative(c)) {
+    var rig = c.graph.add('null', c.cut.id + ' / Bokeh rig', c.parent, c.cut.start, c.cut.end, {});
+    var rBase = M * 0.085;
+    var srcCmds = hex ? (function () {
+      var pts = [];
+      for (var k = 0; k < 6; k++) {
+        var a = k / 6 * TAU;
+        pts.push([k ? 'L' : 'M', Math.cos(a) * rBase, Math.sin(a) * rBase]);
+      }
+      pts.push(['Z']);
+      return pts;
+    })() : G.ellipse(0, 0, rBase, rBase);
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Bokeh source', rig, srcCmds,
+      { fill: cols[0], stroke: cols[0], width: 1.5, alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Bokeh', rig, src, 'randomDistribution', {
+      'generator.count': Nn, 'generator.size': [W, Hh], 'generator.randomSeed': seed
+    });
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Bokeh radius', rig, 0.45, 1.5, seed, dup, 'shapeScale');
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Bokeh palette', rig, cols, dup, 'colors');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Bokeh twinkle', rig,
+      { frequency: 0.18, amplitude: 0.25, offset: 0.75 }, dup, 'shapeOpacity');
+    C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
+      var env = R.env(c, f);
+      return { 'position.y': -env.ltb * Hh * 0.04, alpha: inE(env, 0.8) * outE(env) * dkMul };
+    });
+  } else {
   for (var i = 0; i < Nn; i++) {
     (function (idx) {
       var rad = M * (0.04 + R.random(seed, idx, 4) * 0.09);
@@ -1006,6 +1115,7 @@ reg('bokeh', 'back', function (c) {
         return { 'position.x': sp[0], 'position.y': sp[1], 'scale.x': s, 'scale.y': s, alpha: al * ff * outE(env) };
       });
     })(i);
+  }
   }
   return { count: Nn };
 });
@@ -1044,6 +1154,22 @@ reg('risingParticles', 'back', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c);
   var seed = H.p(P, 'seed', c.cut.seed || 131), Nn = Math.min(28, 18 + (H.p(P, 'n', 1) | 0) * 5);
   var col = (P.accent || (H.p(P, 'v', 0) | 0) % 3 === 1) ? sc.accent : (dark(c) ? sc.fg : sc.sub), span = Hh + 120 * u;
+  if (useNative(c)) {
+    var rig = c.graph.add('null', c.cut.id + ' / Rising particles rig', c.parent, c.cut.start, c.cut.end, {});
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Rising particle source', rig,
+      G.ellipse(0, 0, 2.9 * u, 2.9 * u), { fill: col, alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Rising particles', rig, src, 'randomDistribution', {
+      'generator.count': Nn, 'generator.size': [W, Hh], 'generator.randomSeed': seed
+    });
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Rising particle scale', rig, 0.55, 1.45, seed, dup, 'shapeScale');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Rising particle sway', rig,
+      { frequency: 0.16, amplitude: 14 * u }, rig, 'position.x');
+    C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
+      var env = R.env(c, f);
+      return { 'position.y': -env.ltb * 0.1 * Hh, alpha: inE(env, 0.45) * outE(env) };
+    });
+  } else {
   for (var i = 0; i < Nn; i++) {
     (function (idx) {
       var vy = (40 + R.random(seed, idx, 1) * 90) * u, y0 = R.random(seed, idx, 2) * span, x0 = R.random(seed, idx, 3) * W;
@@ -1055,6 +1181,7 @@ reg('risingParticles', 'back', function (c) {
         return { 'position.x': sp[0], 'position.y': sp[1], alpha: fade * 0.85 * outE(env) * inE(env, 0.45, 0, E.outCubic) };
       });
     })(i);
+  }
   }
   return { count: Nn };
 });
