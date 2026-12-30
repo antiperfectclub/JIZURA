@@ -4,7 +4,7 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, TAU = H.TAU, DEG = H.DEG;
 
-function useNative(c) {
+function useNativeDecor(c) {
   var hp = c.options && c.options.hostProfile;
   return !(hp && (hp.duplicator === false || hp.subMesh === false));
 }
@@ -197,7 +197,7 @@ reg('xlHopCorners', function (c) {
       })(k, j);
     }
   }
-  if (useNative(c)) {
+  if (useNativeDecor(c)) {
     var dotSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xlHopDot source', c.parent,
       G.ellipse(0, 0, 2.4 * u, 2.4 * u), { fill: subOf(c), alpha: 1 });
     c.graph.byId[dotSrc].attrs.hidden = true;
@@ -360,9 +360,29 @@ reg('xlTransformBox', function (c) {
   var boxId = C.shape(c.graph, c.cut, c.cut.id + ' / xlTransform frame', c.parent, H.segCmds(c, segs), { stroke: sc.fg, width: Math.max(0.8, 1.6 * u), alpha: 0.9 });
   var hs = 6 * u;
   var handles = [[f.x0, f.y0], [f.cx, f.y0], [f.x1, f.y0], [f.x1, f.cy], [f.x1, f.y1], [f.cx, f.y1], [f.x0, f.y1], [f.x0, f.cy]];
-  var hIds = handles.map(function (pt, i) {
-    return H.rect(c, 'xlHandle ' + i, pt[0] - hs, pt[1] - hs, hs * 2, hs * 2, { fill: sc.bg, stroke: sc.fg, width: Math.max(0.8, 1.5 * u), alpha: 1 });
-  });
+  var hIds = [];
+  if (useNativeDecor(c)) {
+    var hSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xlHandle source', c.parent,
+      G.rect(-hs, -hs, hs * 2, hs * 2),
+      { fill: sc.bg, stroke: sc.fg, width: Math.max(0.8, 1.5 * u), alpha: 1 });
+    c.graph.byId[hSrc].attrs.hidden = true;
+    [[f.cx, f.y0], [f.cx, f.y1]].forEach(function (pt, i) {
+      hIds.push(C.duplicator(c.graph, c.cut, c.cut.id + ' / xlHandle row ' + i, c.parent, hSrc, 'linearDistribution', {
+        'generator.count': 3, 'generator.size': f.w, 'generator.direction': 0,
+        position: H.toScene(c, pt[0], pt[1])
+      }));
+    });
+    [[f.x0, f.cy], [f.x1, f.cy]].forEach(function (pt, i) {
+      hIds.push(C.duplicator(c.graph, c.cut, c.cut.id + ' / xlHandle side ' + i, c.parent, hSrc, 'linearDistribution', {
+        'generator.count': 1, 'generator.size': 0, 'generator.direction': 0,
+        position: H.toScene(c, pt[0], pt[1])
+      }));
+    });
+  } else {
+    hIds = handles.map(function (pt, i) {
+      return H.rect(c, 'xlHandle ' + i, pt[0] - hs, pt[1] - hs, hs * 2, hs * 2, { fill: sc.bg, stroke: sc.fg, width: Math.max(0.8, 1.5 * u), alpha: 1 });
+    });
+  }
   var up = f.y0 - 34 * u > m, ry = up ? f.y0 - 28 * u : f.y1 + 28 * u;
   var stalkId = H.line(c, 'xlTransform stalk', [[f.cx, up ? f.y0 - hs : f.y1 + hs], [f.cx, ry]], sc.fg, Math.max(0.8, 1.2 * u), 1);
   var knobId = H.circle(c, 'xlTransform knob', f.cx, ry, 5 * u, 5 * u, { stroke: acc(c), width: Math.max(0.8, 1.8 * u), alpha: 1 });
@@ -505,6 +525,35 @@ reg('xlRepeatBars', function (c) {
   var P = c.preset.params || {}, bb = H.decBB(c), u = H.decU(c);
   var ax = axesOf(c, bb), col = colOf(c, P), mid = (ax.C0 + ax.C1) / 2, sp = ax.C1 - ax.C0, hh = sp / 2 + 8 * u, m = H.decMG(c) * 0.3;
   var ids = [];
+  var nativeDots = useNativeDecor(c);
+  if (nativeDots) {
+    var dotPts = [];
+    [-1, 1].forEach(function (sd) {
+      var base = sd < 0 ? ax.L0 : ax.L1;
+      function X(d) { return cl(base + sd * d * u, m, ax.AM - m); }
+      [-1, 1].forEach(function (dy) {
+        dotPts.push(ax.M(X(20), mid + dy * Math.max(10 * u, sp * 0.14)));
+      });
+    });
+    var minX = Math.min.apply(null, dotPts.map(function (pt) { return pt[0]; }));
+    var maxX = Math.max.apply(null, dotPts.map(function (pt) { return pt[0]; }));
+    var minY = Math.min.apply(null, dotPts.map(function (pt) { return pt[1]; }));
+    var maxY = Math.max.apply(null, dotPts.map(function (pt) { return pt[1]; }));
+    var dotSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xlRepeat dot source', c.parent,
+      G.ellipse(0, 0, 6 * u, 6 * u), { fill: acc(c), alpha: 1 });
+    c.graph.byId[dotSrc].attrs.hidden = true;
+    var dotDup = C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / xlRepeat dots', c.parent, dotSrc,
+      2, 2, maxX - minX, maxY - minY, {
+        position: H.toScene(c, (minX + maxX) / 2, (minY + maxY) / 2)
+      });
+    C.sample(c.graph, dotDup, c.cut.start, c.cut.end, function (f0) {
+      var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
+      var bt = Math.pow(Math.max(0, Math.sin(q.t * 5)), 6) * 0.6;
+      var ed = E.outBack(cl((q.t - 0.3) / 0.25), 2.5) * q.o;
+      var s = Math.max(0.01, ed * (1 + 0.4 * bt * H.motionAmt(c)));
+      return { 'scale.x': s, 'scale.y': s, alpha: ed > 0.01 ? 1 : 0 };
+    });
+  }
   [-1, 1].forEach(function (sd) {
     var base = sd < 0 ? ax.L0 : ax.L1;
     function X(d) { return cl(base + sd * d * u, m, ax.AM - m); }
@@ -517,17 +566,19 @@ reg('xlRepeatBars', function (c) {
       });
       if (id) ids.push(id);
     });
-    [-1, 1].forEach(function (dy, di) {
-      var pt = ax.M(X(20), mid + dy * Math.max(10 * u, sp * 0.14));
-      var did = H.circle(c, 'xlRepeat dot ' + sd + '_' + di, pt[0], pt[1], 6 * u, 6 * u, { fill: acc(c), alpha: 1 });
-      C.sample(c.graph, did, c.cut.start, c.cut.end, function (f0) {
-        var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
-        var bt = Math.pow(Math.max(0, Math.sin(q.t * 5)), 6) * 0.6;
-        var ed = E.outBack(cl((q.t - 0.3) / 0.25), 2.5) * q.o;
-        var s = Math.max(0.01, ed * (1 + 0.4 * bt * H.motionAmt(c)));
-        return { 'scale.x': s, 'scale.y': s, alpha: ed > 0.01 ? 1 : 0 };
+    if (!nativeDots) {
+      [-1, 1].forEach(function (dy, di) {
+        var pt = ax.M(X(20), mid + dy * Math.max(10 * u, sp * 0.14));
+        var did = H.circle(c, 'xlRepeat dot ' + sd + '_' + di, pt[0], pt[1], 6 * u, 6 * u, { fill: acc(c), alpha: 1 });
+        C.sample(c.graph, did, c.cut.start, c.cut.end, function (f0) {
+          var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
+          var bt = Math.pow(Math.max(0, Math.sin(q.t * 5)), 6) * 0.6;
+          var ed = E.outBack(cl((q.t - 0.3) / 0.25), 2.5) * q.o;
+          var s = Math.max(0.01, ed * (1 + 0.4 * bt * H.motionAmt(c)));
+          return { 'scale.x': s, 'scale.y': s, alpha: ed > 0.01 ? 1 : 0 };
+        });
       });
-    });
+    }
   });
   return { count: ids.length };
 });
@@ -560,7 +611,26 @@ reg('xlDoubleRule', function (c) {
       };
     });
   });
-  if (v === 2) {
+  if (v === 2 && useNativeDecor(c)) {
+    var r = 5 * u, diamondSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xlDouble diamond source', c.parent,
+      [['M', -r, 0], ['L', 0, r], ['L', r, 0], ['L', 0, -r], ['Z']],
+      { fill: acc(c), alpha: 1 });
+    c.graph.byId[diamondSrc].attrs.hidden = true;
+    var dPts = [[a0, cT], [a1, cT], [a0, cB], [a1, cB]].map(function (pt) { return ax.M(pt[0], pt[1]); });
+    var minX = Math.min.apply(null, dPts.map(function (pt) { return pt[0]; }));
+    var maxX = Math.max.apply(null, dPts.map(function (pt) { return pt[0]; }));
+    var minY = Math.min.apply(null, dPts.map(function (pt) { return pt[1]; }));
+    var maxY = Math.max.apply(null, dPts.map(function (pt) { return pt[1]; }));
+    var diamondDup = C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / xlDouble diamonds', c.parent, diamondSrc,
+      2, 2, maxX - minX, maxY - minY, {
+        position: H.toScene(c, (minX + maxX) / 2, (minY + maxY) / 2)
+      });
+    C.sample(c.graph, diamondDup, c.cut.start, c.cut.end, function (f0) {
+      var q0 = phaseOf(c, f0); if (!q0.ok) return { alpha: 0 };
+      var sc2 = E.outBack(cl((q0.t - 0.45) / 0.25), 2) * q0.o;
+      return { 'scale.x': Math.max(0.01, sc2), 'scale.y': Math.max(0.01, sc2), alpha: sc2 > 0.01 ? 1 : 0 };
+    });
+  } else if (v === 2) {
     [[a0, cT], [a1, cT], [a0, cB], [a1, cB]].forEach(function (pt, idx) {
       var q = ax.M(pt[0], pt[1]), r = 5 * u;
       var did = H.poly(c, 'xlDouble diamond ' + idx, [[q[0] - r, q[1]], [q[0], q[1] - r], [q[0] + r, q[1]], [q[0], q[1] + r]], true, { fill: acc(c), alpha: 1 });
