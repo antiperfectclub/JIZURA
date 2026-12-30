@@ -29,8 +29,9 @@ function dimC(c) {
 function lnC(c) { return H.mixHex(c.sc.bg, c.sc.fg, 0.36); }
 function ein(t, d, delay, ease) { return (ease || E.outExpo)(cl((t - (delay || 0)) / (d || 0.4))); }
 function mod(a, n) { return ((a % n) + n) % n; }
-function useDup(c) {
-  return !(c.options && c.options.hostProfile && c.options.hostProfile.duplicator === false);
+function useNative(c) {
+  var hp = c.options && c.options.hostProfile;
+  return !(hp && (hp.duplicator === false || hp.subMesh === false));
 }
 function tri(x) { return 1 - Math.abs(2 * mod(x, 1) - 1); }
 function spFactor(c) { return 0.45 + 0.8 * H.motionAmt(c); }
@@ -178,16 +179,32 @@ reg('xmFuse', 'front', function (c) {
     var p = ptAt(q), scP = H.toScene(c, p[0], p[1]);
     return { 'position.x': scP[0], 'position.y': scP[1], alpha: ph.o };
   });
-  for (var j = 0; j < 6; j++) {
-    (function (idx) {
-      var sid = C.shape(c.graph, c.cut, c.cut.id + ' / xmFuse ray ' + idx, c.parent, [['M', 0, 0], ['L', 24 * u, 0]], { stroke: idx % 3 ? acc(c) : sc.fg, width: Math.max(1, 2.4 * u), alpha: 1 });
-      C.sample(c.graph, sid, c.cut.start, c.cut.end, function (f0) {
-        var ph = phaseOf(c, f0, true); if (!ph.ok) return { alpha: 0 };
-        var q = cl((ph.t - 0.3) / Math.max(0.6, dur - ((c.cut && c.cut.outDur) || 0) - 1)) * 0.93;
-        var p = ptAt(q), scP = H.toScene(c, p[0], p[1]), an = R.random(s, Math.floor(f0 / 2), idx, 1) * TAU;
-        return { 'position.x': scP[0], 'position.y': scP[1], rotation: -(an / DEG), 'scale.x': 0.5 + R.random(s, idx, f0, 2) * 0.7, alpha: ph.o };
-      });
-    })(j);
+  if (useNative(c)) {
+    var raySrc = C.shape(c.graph, c.cut, c.cut.id + ' / xmFuse ray source', c.parent,
+      [['M', 0, 0], ['L', 24 * u, 0]], { stroke: acc(c), width: Math.max(1, 2.4 * u), alpha: 1 });
+    c.graph.byId[raySrc].attrs.hidden = true;
+    var rayDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xmFuse rays', c.parent, raySrc, 'linearDistribution', {
+      'generator.count': 6, 'generator.size': 0, 'generator.direction': 0
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / xmFuse ray rotation', rayDup, 0, -300, rayDup, 'shapeRotation');
+    C.sample(c.graph, rayDup, c.cut.start, c.cut.end, function (f0) {
+      var ph = phaseOf(c, f0, true); if (!ph.ok) return { alpha: 0 };
+      var q = cl((ph.t - 0.3) / Math.max(0.6, dur - ((c.cut && c.cut.outDur) || 0) - 1)) * 0.93;
+      var p = ptAt(q), scP = H.toScene(c, p[0], p[1]), an = R.random(s, Math.floor(f0 / 2), 1) * TAU;
+      return { 'position.x': scP[0], 'position.y': scP[1], rotation: -(an / DEG), alpha: ph.o };
+    });
+  } else {
+    for (var j = 0; j < 6; j++) {
+      (function (idx) {
+        var sid = C.shape(c.graph, c.cut, c.cut.id + ' / xmFuse ray ' + idx, c.parent, [['M', 0, 0], ['L', 24 * u, 0]], { stroke: idx % 3 ? acc(c) : sc.fg, width: Math.max(1, 2.4 * u), alpha: 1 });
+        C.sample(c.graph, sid, c.cut.start, c.cut.end, function (f0) {
+          var ph = phaseOf(c, f0, true); if (!ph.ok) return { alpha: 0 };
+          var q = cl((ph.t - 0.3) / Math.max(0.6, dur - ((c.cut && c.cut.outDur) || 0) - 1)) * 0.93;
+          var p = ptAt(q), scP = H.toScene(c, p[0], p[1]), an = R.random(s, Math.floor(f0 / 2), idx, 1) * TAU;
+          return { 'position.x': scP[0], 'position.y': scP[1], rotation: -(an / DEG), 'scale.x': 0.5 + R.random(s, idx, f0, 2) * 0.7, alpha: ph.o };
+        });
+      })(j);
+    }
   }
   return { fuse: fuseId };
 });
@@ -630,7 +647,7 @@ reg('xmBeatSteps', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, sc = c.sc, u = H.decU(c), bb = H.decBB(c), m = H.decMG(c);
   var K = 8, s2 = (P.big ? 40 : 30) * u, g = s2 * 0.55, wid = K * s2 + (K - 1) * g;
   var bd = bandBox(c, bb, s2 * 1.7, P.low, 18 * u), cx = cl(bb.cx, m + wid / 2, W - m - wid / 2), yc = bd.y + bd.h / 2;
-  if (useDup(c)) {
+  if (useNative(c)) {
     /* 1 outline source + 1 accent source + linearDistribution Duplicators + a
        shapeTimeOffset Stagger replace 16 sampled step layers. The source keys run a
        4 s cycle and each copy is offset by 0.5 s, so the highlight still advances one

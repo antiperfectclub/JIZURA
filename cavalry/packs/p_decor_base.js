@@ -4,6 +4,11 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, TAU = H.TAU, DEG = H.DEG;
 
+function useNative(c) {
+  var hp = c.options && c.options.hostProfile;
+  return !(hp && (hp.duplicator === false || hp.subMesh === false));
+}
+
 function reg(key, layerType, build, diffs) {
   N.register('decor', key, {
     source: 'src/07_decor.js J.DECOR.' + key,
@@ -51,8 +56,7 @@ reg('stripes', 'back', function (c) {
   });
   var w = Hh * 0.04, col = P.accent ? sc.accent : (sc.dim || sc.sub);
   var stripH = Hh * 0.36, count = 13, span = (count - 1) * w * 2;
-  var profile = (c.options && c.options.hostProfile) || {};
-  if (profile.duplicator !== false && typeof C.duplicator === 'function') {
+  if (useNative(c)) {
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Stripe source', rig, G.rect(-w / 2, -stripH / 2, w, stripH), { fill: col, alpha: 0.9 });
     c.graph.byId[src].attrs.hidden = true;
     var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Decor stripes duplicator', rig, src, 'linearDistribution', {
@@ -69,20 +73,21 @@ reg('stripes', 'back', function (c) {
       };
     });
     return { rig: rig, duplicator: dup, count: count };
+  } else {
+    var ids = [];
+    for (var i = -6; i <= 6; i++) {
+      (function (idx) {
+        var id = C.shape(c.graph, c.cut, c.cut.id + ' / Stripe ' + idx, rig, G.rect(-w / 2, -stripH / 2, w, stripH), { fill: col, alpha: 0.9 });
+        C.sample(c.graph, id, c.cut.start, c.cut.end, function (f) {
+          var env = R.env(c, f), e = inOut(c, f);
+          var ox = idx * w * 2 + (env.ltb * 40) % (w * 2);
+          return { 'position.x': ox, 'scale.y': Math.max(0.001, e), alpha: 0.9 * (e > 0.005 ? 1 : 0) };
+        });
+        ids.push(id);
+      })(i);
+    }
+    return { rig: rig, count: ids.length };
   }
-  var ids = [];
-  for (var i = -6; i <= 6; i++) {
-    (function (idx) {
-      var id = C.shape(c.graph, c.cut, c.cut.id + ' / Stripe ' + idx, rig, G.rect(-w / 2, -stripH / 2, w, stripH), { fill: col, alpha: 0.9 });
-      C.sample(c.graph, id, c.cut.start, c.cut.end, function (f) {
-        var env = R.env(c, f), e = inOut(c, f);
-        var ox = idx * w * 2 + (env.ltb * 40) % (w * 2);
-        return { 'position.x': ox, 'scale.y': Math.max(0.001, e), alpha: 0.9 * (e > 0.005 ? 1 : 0) };
-      });
-      ids.push(id);
-    })(i);
-  }
-  return { rig: rig, count: ids.length };
 }, ['Uses a Cavalry linearDistribution Duplicator for the 13 stripes instead of 13 separate shape layers.']);
 
 /* 3. blobs (back) */
@@ -301,8 +306,7 @@ reg('dots', 'front', function (c) {
   C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
     return { rotation: -(R.env(c, f).ltb * 20) };
   });
-  var profile = (c.options && c.options.hostProfile) || {};
-  if (profile.duplicator !== false && typeof C.duplicator === 'function') {
+  if (useNative(c)) {
     var baseDot = C.shape(c.graph, c.cut, c.cut.id + ' / Ring dot source', rig, G.ellipse(0, 0, 2.5, 2.5), { fill: sc.fg, alpha: 0.85 });
     c.graph.byId[baseDot].attrs.hidden = true;
     var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Dots ring duplicator', rig, baseDot, 'circleDistribution', {
@@ -314,20 +318,21 @@ reg('dots', 'front', function (c) {
       return { alpha: 0.85 * inOut(c, f) };
     });
     return { rig: rig, duplicator: dup, count: m };
+  } else {
+    var ids = [];
+    for (var i = 0; i < m; i++) {
+      (function (idx) {
+        var a = idx / m * TAU, rad = idx % 6 === 0 ? 4 : 2.2, col = idx % 6 === 0 ? sc.accent : sc.fg;
+        var id = C.shape(c.graph, c.cut, c.cut.id + ' / Ring dot ' + idx, rig, G.ellipse(Math.cos(a) * R0, -Math.sin(a) * R0, rad, rad), { fill: col, alpha: 0.85 });
+        C.sample(c.graph, id, c.cut.start, c.cut.end, function (f) {
+          var e = inOut(c, f);
+          return { alpha: (idx / m < e ? 0.85 : 0) };
+        });
+        ids.push(id);
+      })(i);
+    }
+    return { rig: rig, count: ids.length };
   }
-  var ids = [];
-  for (var i = 0; i < m; i++) {
-    (function (idx) {
-      var a = idx / m * TAU, rad = idx % 6 === 0 ? 4 : 2.2, col = idx % 6 === 0 ? sc.accent : sc.fg;
-      var id = C.shape(c.graph, c.cut, c.cut.id + ' / Ring dot ' + idx, rig, G.ellipse(Math.cos(a) * R0, -Math.sin(a) * R0, rad, rad), { fill: col, alpha: 0.85 });
-      C.sample(c.graph, id, c.cut.start, c.cut.end, function (f) {
-        var e = inOut(c, f);
-        return { alpha: (idx / m < e ? 0.85 : 0) };
-      });
-      ids.push(id);
-    })(i);
-  }
-  return { rig: rig, count: ids.length };
 }, ['Uses a Cavalry circleDistribution Duplicator (3 layers total) instead of 36 separate dot layers.']);
 
 /* 10. arrows (front) */
@@ -373,6 +378,19 @@ reg('slash', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc;
   var seed = pNum(P, 'seed', c.cut.seed || 67), n = Math.min(4, Math.max(1, pNum(P, 'n', 1)));
   var L = Math.hypot(W, Hh), ids = [];
+  if (useNative(c) && n >= 4) {
+    var rig = c.graph.add('null', c.cut.id + ' / Slash rig', c.parent, c.cut.start, c.cut.end, {});
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Slash source', rig,
+      [['M', -L / 2, 0], ['L', L / 2, 0]], { stroke: sc.fg, width: 1.4, alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Slashes', rig, src, 'randomDistribution', {
+      'generator.count': n, 'generator.size': [W * 0.4, Hh * 0.4], 'generator.randomSeed': seed
+    });
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Slash rotation', rig, -70, -20, seed, dup, 'shapeRotation');
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Slash palette', rig, [sc.fg, sc.accent], dup, 'colors');
+    C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) { return { alpha: inOut(c, f) }; });
+    return { count: n };
+  } else {
   for (var k = 0; k < n; k++) {
     (function (idx) {
       var angDeg = R.rr(-70, -20, seed, idx, 1);
@@ -399,6 +417,7 @@ reg('slash', 'front', function (c) {
     })(k);
   }
   return { count: ids.length };
+  }
 });
 
 /* 12. sparks (front) */
@@ -406,6 +425,28 @@ reg('sparks', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc;
   var seed = pNum(P, 'seed', c.cut.seed || 73), n = Math.min(14, Math.max(1, pNum(P, 'n', 6)));
   var ids = [];
+  if (useNative(c) && n >= 4) {
+    var u = H.decU(c), rad = Hh * 0.0275, cmds = [];
+    for (var a = 0; a < 4; a++) {
+      var an = a * Math.PI / 4;
+      cmds.push(['M', -Math.cos(an) * rad, Math.sin(an) * rad], ['L', Math.cos(an) * rad, -Math.sin(an) * rad]);
+    }
+    var rig = c.graph.add('null', c.cut.id + ' / Sparks rig', c.parent, c.cut.start, c.cut.end, {});
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Spark source', rig, cmds, {
+      stroke: sc.fg, width: Math.max(1.5, rad * 0.14), alpha: 1
+    });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Sparks', rig, src, 'randomDistribution', {
+      'generator.count': n, 'generator.size': [W, Hh], 'generator.randomSeed': seed
+    });
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Spark scale', rig, 0.5, 1.45, seed, dup, 'shapeScale');
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Spark rotation', rig, -180, 180, seed + 1, dup, 'shapeRotation');
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Spark palette', rig, [sc.fg, sc.accent], dup, 'colors');
+    C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
+      return { alpha: inOut(c, f) };
+    });
+    return { count: n };
+  } else {
   for (var k = 0; k < n; k++) {
     (function (idx) {
       var x = R.rr(W * 0.05, W * 0.95, seed, idx, 2), y = R.rr(Hh * 0.08, Hh * 0.92, seed, idx, 3);
@@ -431,6 +472,7 @@ reg('sparks', 'front', function (c) {
     })(k);
   }
   return { count: ids.length };
+  }
 });
 
 /* 13. leaders (front) */

@@ -24,9 +24,9 @@ function pad2(n) { return String(Math.max(0, Math.floor(n))).padStart(2, '0'); }
 function wrap(v, m) { return ((v % m) + m) % m; }
 function rr(a, b, s, i, k) { return a + (b - a) * R.hash01(s, i, k); }
 function rs(s, i, k) { return R.hash01(s, i, k) * 2 - 1; }
-function useDup(c) {
-  var hp = (c.options && c.options.hostProfile) || {};
-  return hp.duplicator !== false && hp.subMesh !== false;
+function useNative(c) {
+  var hp = c.options && c.options.hostProfile;
+  return !(hp && (hp.duplicator === false || hp.subMesh === false));
 }
 function cutText(c) {
   var src = c.cut.source || {}, n0 = c.cut.nodes && c.cut.nodes[0];
@@ -766,13 +766,36 @@ reg('hzCobweb', 'src/11p_x2_horrorA.js', function (c) {
     var an = (i / (nR - 1)) * Math.PI / 2 + (i > 0 && i < nR - 1 ? rs(s, i, 1) * 0.07 : 0);
     var len = R0 * (i === 0 || i === nR - 1 ? 1.12 : rr(0.8, 1.05, s, i, 2));
     ends.push([Math.cos(an) * dx, Math.sin(an) * dy, len]);
-    (function (ii, e0) {
-      var lId = H.line(c, 'hzCobweb rad ' + ii, [[ox, oy], [ox + e0[0] * e0[2], oy + e0[1] * e0[2]]], col, lw, 1);
-      C.sample(c.graph, lId, c.cut.start, c.cut.end, function (f0) {
-        var env = R.env(c, f0), out = 1 - E.inCubic(env.pOut || 0);
-        return { alpha: out * E.outCubic(cl((env.lt - ii * 0.05) / 0.45)) };
-      });
-    })(i, ends[i]);
+  }
+  if (useNative(c)) {
+    var rig = c.graph.add('null', c.cut.id + ' / hzCobweb spokes rig', c.parent, c.cut.start, c.cut.end, {
+      position: H.toScene(c, ox, oy), rotation: dx < 0 ? -180 : 0
+    });
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / hzCobweb spoke source', rig,
+      [['M', 0, 0], ['L', R0, 0]], { stroke: col, width: lw, alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    C.sample(c.graph, src, c.cut.start, c.cut.end, function (f0) {
+      var env = R.env(c, f0);
+      return { alpha: (1 - E.inCubic(env.pOut || 0)) * E.outCubic(cl(env.lt / 0.45)) };
+    });
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / hzCobweb spokes', rig, src, 'linearDistribution', {
+      'generator.count': nR, 'generator.size': 0, 'generator.direction': 0
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / hzCobweb spoke rotation', dup,
+      0, dy > 0 ? -90 : 90, dup, 'shapeRotation');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / hzCobweb spoke reveal', dup,
+      0, (nR - 1) * 0.05 * c.comp.fps, dup, 'shapeTimeOffset');
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / hzCobweb spoke length', rig, 0.8, 1.12, s, dup, 'shapeScale');
+  } else {
+    for (var j = 0; j < nR; j++) {
+      (function (ii, e0) {
+        var lId = H.line(c, 'hzCobweb rad ' + ii, [[ox, oy], [ox + e0[0] * e0[2], oy + e0[1] * e0[2]]], col, lw, 1);
+        C.sample(c.graph, lId, c.cut.start, c.cut.end, function (f0) {
+          var env = R.env(c, f0), out = 1 - E.inCubic(env.pOut || 0);
+          return { alpha: out * E.outCubic(cl((env.lt - ii * 0.05) / 0.45)) };
+        });
+      })(j, ends[j]);
+    }
   }
   for (var q = 0; q < 5; q++) {
     (function (qq) {
@@ -1841,7 +1864,7 @@ reg('tzDotLeader', 'src/11p_x2_typoA.js', function (c) {
   var pitch = Math.max(fs * 0.8, Math.abs(xb - xa) / 36), cnt = Math.min(36, Math.max(1, Math.floor(Math.abs(xb - xa) / pitch)));
   var r = Math.max(1.3 * u, fs * 0.08);
   var nDots = cnt + 1, spanX = cnt * pitch;
-  if (useDup(c) && nDots >= 6) {
+  if (useNative(c) && nDots >= 6) {
     /* 1 square + linearDistribution + a shapeTimeOffset Stagger replace the per-dot
        reveal loop. The source keys hold a hard step at 0.1 s and the Stagger delays each
        copy by 0.8/cnt s, so the leader still wipes on dot by dot; the wipe pacing is
@@ -2132,7 +2155,7 @@ reg('wzUroko', 'src/11p_x2_waA.js', function (c) {
   var cCol = P.accent ? acc(c) : c.sc.fg, ac = P.accent ? c.sc.fg : acc(c), s0 = wzStartT(c), mo = H.motionAmt(c);
   for (var r = 0; r < rows; r++) {
     var cnt = n - (r % 2), yb = low ? bb.y1 + g0 + (r + 1) * th : bb.y0 - g0 - r * th, col = r % 2 ? ac : cCol;
-    if (useDup(c) && cnt >= 4) {
+    if (useNative(c) && cnt >= 4) {
       /* 1 triangle + linearDistribution + a shapeTimeOffset Stagger replace the row loop.
          The back-ease reveal keeps its per-instance 0.022 s delay through the Stagger; the
          old per-index shimmer phase (-0.5 index) becomes one shared row phase, and the
