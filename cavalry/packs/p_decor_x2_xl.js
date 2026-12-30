@@ -4,6 +4,11 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, TAU = H.TAU, DEG = H.DEG;
 
+function useNative(c) {
+  var hp = c.options && c.options.hostProfile;
+  return !(hp && (hp.duplicator === false || hp.subMesh === false));
+}
+
 function reg(key, build) {
   N.register('decor', key, {
     source: 'src/11p_x2_decA.js D(' + key + ')',
@@ -192,13 +197,27 @@ reg('xlHopCorners', function (c) {
       })(k, j);
     }
   }
-  corners.forEach(function (pt, idx) {
-    var did = H.circle(c, 'xlHopDot ' + idx, pt[0], pt[1], 2.4 * u, 2.4 * u, { fill: subOf(c), alpha: 0.7 });
-    C.sample(c.graph, did, c.cut.start, c.cut.end, function (f0) {
-      var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
-      return { alpha: 0.7 * q.o * ein(q.t, 0.3, idx * 0.05) };
+  if (useNative(c)) {
+    var dotSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xlHopDot source', c.parent,
+      G.ellipse(0, 0, 2.4 * u, 2.4 * u), { fill: subOf(c), alpha: 1 });
+    c.graph.byId[dotSrc].attrs.hidden = true;
+    var dotDup = C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / xlHopDots', c.parent, dotSrc,
+      2, 2, f.w, f.h, { position: H.toScene(c, f.cx, f.cy) });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / xlHopDot reveal', dotDup,
+      0, 0.15 * c.comp.fps, dotDup, 'shapeTimeOffset');
+    C.sample(c.graph, dotDup, c.cut.start, c.cut.end, function (f0) {
+      var q = phaseOf(c, f0);
+      return { alpha: q.ok ? 0.7 * q.o : 0 };
     });
-  });
+  } else {
+    corners.forEach(function (pt, idx) {
+      var did = H.circle(c, 'xlHopDot ' + idx, pt[0], pt[1], 2.4 * u, 2.4 * u, { fill: subOf(c), alpha: 0.7 });
+      C.sample(c.graph, did, c.cut.start, c.cut.end, function (f0) {
+        var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
+        return { alpha: 0.7 * q.o * ein(q.t, 0.3, idx * 0.05) };
+      });
+    });
+  }
   return { count: ids.length };
 });
 
