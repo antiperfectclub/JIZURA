@@ -224,7 +224,7 @@ reg('xnSyllables', function (c) {
     if (tot <= W - m * 2.4) break;
     fs *= 0.8;
   }
-  var h = fs * 2.2, sp = band(c, bb, tot, h, P, 20 * u + bb.h * 0.06), A = sp.ok ? 1 : 0.3, y = sp.y + h * 0.42, x = sp.x;
+  var h = fs * 2.2, sp = band(c, bb, tot, h, P, 20 * u + bb.h * 0.06), A = sp.ok ? 1 : 0.3, y = sp.y + h * 0.42, x = sp.x, dots = [];
   toks.forEach(function (tk, i) {
     H.addText(c, 'xnSyl ' + i, tk[0], x + ws[i] / 2, y, fs, {
       role: tk[1] ? 'mono' : 'body', align: 'center', color: tk[1] ? sub(c) : sc.fg
@@ -232,9 +232,10 @@ reg('xnSyllables', function (c) {
       var q = phaseOf(c, Math.round(env.t * c.comp.fps));
       return { alpha: q.ok ? A * q.o * ein(q.t, 0.3, 0.08 + i * 0.055, E.outCubic) : 0 };
     });
-    if (i < toks.length - 1) H.circle(c, 'xnSyl dot ' + i, x + ws[i] + gap / 2, y, 1.8 * u, 1.8 * u, { fill: P.accent ? acc(c) : sub(c), alpha: 0.9 * A });
+    if (i < toks.length - 1) dots.push([x + ws[i] + gap / 2, y, 1.8 * u]);
     x += ws[i] + gap;
   });
+  if (dots.length) C.shape(c.graph, c.cut, c.cut.id + ' / xnSyl dots', c.parent, H.dotCmds(c, dots), { fill: P.accent ? acc(c) : sub(c), alpha: 0.9 * A });
   var yb = sp.y + h * 0.92;
   H.poly(c, 'xnSyl bracket', [[sp.x, yb - 5 * u], [sp.x, yb], [sp.x + tot, yb], [sp.x + tot, yb - 5 * u]], false, { stroke: acc(c), width: Math.max(1, 1.2 * u), alpha: 0.8 * A });
   return { count: toks.length };
@@ -357,7 +358,7 @@ reg('xnBreadcrumb', function (c) {
     [clip(cutText(c), 7), 'body']
   ];
   var gap = fs * 1.5, ws = items.map(function (it) { return tw(it[0], fs); }), tot = ws.reduce(function (a, b) { return a + b; }, 0) + gap * (items.length - 1), h = fs * 1.6;
-  var sp = band(c, bb, tot, h, P, 22 * u + bb.h * 0.05), A = sp.ok ? 1 : 0.3, y = sp.y + h / 2, x = sp.x;
+  var sp = band(c, bb, tot, h, P, 22 * u + bb.h * 0.05), A = sp.ok ? 1 : 0.3, y = sp.y + h / 2, x = sp.x, seps = [], k = fs * 0.24;
   items.forEach(function (it, i) {
     var last = i === items.length - 1;
     H.addText(c, 'xnBreadcrumb ' + i, it[0], x, y, fs, { role: it[1], align: 'left', color: last ? sc.fg : sub(c) }, function (env) {
@@ -370,11 +371,12 @@ reg('xnBreadcrumb', function (c) {
         var q = phaseOf(c, f0); return { alpha: q.ok ? A * q.o : 0, 'scale.x': q.ok ? Math.max(0.01, ein(q.t, 0.4, 0.55)) : 0.01 };
       });
     } else {
-      var cx = x + ws[i] + gap / 2, k = fs * 0.24;
-      H.poly(c, 'xnBreadcrumb sep ' + i, [[cx - k * 0.6, y - k], [cx + k * 0.6, y], [cx - k * 0.6, y + k]], false, { stroke: acc(c), width: Math.max(1, 1.4 * u), alpha: A * 0.8 });
+      var cx = x + ws[i] + gap / 2;
+      seps.push([[cx - k * 0.6, y - k], [cx + k * 0.6, y], [cx - k * 0.6, y + k]]);
     }
     x += ws[i] + gap;
   });
+  if (seps.length) C.shape(c.graph, c.cut, c.cut.id + ' / xnBreadcrumb seps', c.parent, H.polyCmds(c, seps, false), { stroke: acc(c), width: Math.max(1, 1.4 * u), alpha: A * 0.8 });
   return { count: items.length };
 });
 
@@ -540,47 +542,19 @@ reg('xnLevelMeter', function (c) {
   var P = c.preset.params || {}, sc = c.sc, u = H.decU(c), bb = H.decBB(c), s = H.p(P, 'seed', c.cut.seed || 17);
   var fs = FS(c) * 0.8, N = 14, sw = 12 * u, sg = 4 * u, shh = 12 * u, rg = 8 * u, lab = fs * 1.4;
   var w = lab + N * (sw + sg), h = shh * 2 + rg + fs * 1.6, sp = spot(c, bb, w, h, P, 22 * u), A = sp.ok ? 1 : 0.3, ac = acc(c), x0 = sp.x + lab;
-  var hotFrom = Math.floor(N * 0.75), span = Math.max(1, Math.round(c.comp.fps * 1.1));
-  var useNative = !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
   for (var ch = 0; ch < 2; ch++) {
     var y = sp.y + ch * (shh + rg);
     H.addText(c, 'xnMeter ch ' + ch, ch ? 'R' : 'L', sp.x, y + shh / 2, fs, { role: 'mono', align: 'left', color: sc.fg });
-    if (useNative) {
-      /* 1 cell source per colour band + linearDistribution Duplicator + shapeTimeOffset
-         Stagger replace the 14 sampled cells of each channel. The wave is continuous
-         instead of the old per-cell binary lit threshold. */
-      [0, 1].forEach(function (hot) {
-        var from = hot ? hotFrom : 0, cnt = hot ? N - hotFrom : hotFrom;
-        if (cnt <= 0) return;
-        var src = C.shape(c.graph, c.cut, c.cut.id + ' / xnMeter ' + ch + (hot ? ' hot' : '') + ' source', c.parent,
-          G.rect(-sw / 2, -shh / 2, sw, shh), { fill: hot ? ac : sc.fg, alpha: 1 });
-        c.graph.byId[src].attrs.hidden = true;
-        V.animate(c, src, function (e, f) {
-          var q = phaseOf(c, f); if (!q.ok) return { alpha: 0 };
-          var lvl = cl(0.52 + 0.36 * R.noise1(q.ltb * 3.1 + ch * 7.3, s + ch) + 0.1 * Math.sin(q.ltb * 9 + ch));
-          return { alpha: A * q.o * ein(q.t, 0.45) * (0.2 + 0.8 * lvl) };
+    for (var i = 0; i < N; i++) {
+      (function (chIdx, segIdx, yPos) {
+        var hotc = segIdx >= N * 0.75;
+        var bid = H.rect(c, 'xnMeter seg ' + chIdx + '_' + segIdx, x0 + segIdx * (sw + sg), yPos, sw, shh, { fill: hotc ? ac : sc.fg, alpha: A });
+        C.sample(c.graph, bid, c.cut.start, c.cut.end, function (f0) {
+          var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
+          var lvl = cl((0.52 + 0.36 * R.noise1(q.ltb * 3.1 + chIdx * 7.3, s + chIdx) + 0.1 * Math.sin(q.ltb * 9 + chIdx)) * ein(q.t, 0.45));
+          return { alpha: A * q.o * (segIdx < Math.round(lvl * N) ? 1 : 0.2) };
         });
-        var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xnMeter ' + ch + (hot ? ' hot' : '') + ' cells', c.parent, src,
-          'linearDistribution', {
-            'generator.count': cnt,
-            'generator.size': (cnt - 1) * (sw + sg),
-            'generator.direction': 0,
-            position: H.toScene(c, x0 + (from + (cnt - 1) / 2) * (sw + sg) + sw / 2, y + shh / 2)
-          });
-        C.stagger(c.graph, c.cut, c.cut.id + ' / xnMeter ' + ch + (hot ? ' hot' : '') + ' phase', dup, 0, span, dup, 'shapeTimeOffset');
-      });
-    } else {
-      for (var i = 0; i < N; i++) {
-        (function (chIdx, segIdx, yPos) {
-          var hotc = segIdx >= N * 0.75;
-          var bid = H.rect(c, 'xnMeter seg ' + chIdx + '_' + segIdx, x0 + segIdx * (sw + sg), yPos, sw, shh, { fill: hotc ? ac : sc.fg, alpha: A });
-          C.sample(c.graph, bid, c.cut.start, c.cut.end, function (f0) {
-            var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
-            var lvl = cl((0.52 + 0.36 * R.noise1(q.ltb * 3.1 + chIdx * 7.3, s + chIdx) + 0.1 * Math.sin(q.ltb * 9 + chIdx)) * ein(q.t, 0.45));
-            return { alpha: A * q.o * (segIdx < Math.round(lvl * N) ? 1 : 0.2) };
-          });
-        })(ch, i, y);
-      }
+      })(ch, i, y);
     }
   }
   if (!noNo(c)) {
@@ -591,7 +565,7 @@ reg('xnLevelMeter', function (c) {
     });
   }
   return { segments: N * 2 };
-}, ['Level meter cells use linearDistribution Duplicators with a shapeTimeOffset Stagger; the per-cell binary threshold becomes a continuous travelling level.']);
+});
 
 /* 18. xnTimeline */
 reg('xnTimeline', function (c) {
@@ -604,15 +578,30 @@ reg('xnTimeline', function (c) {
   for (var k = 0; k < nT; k++) {
     var y = sp.y + ruler + k * (th + tg);
     H.addText(c, 'xnTimeline tr ' + k, ['V1', 'A1', 'A2'][k], sp.x, y + th / 2, fs, { role: 'mono', align: 'left', color: sub(c) });
-    var xp = R.random(seed, k, 1) * 0.08, idx = 0;
+    var xp = R.random(seed, k, 1) * 0.08, idx = 0, run = [], first = 0, right = -Infinity;
+    var clipPaint = { fill: k ? sub(c) : sc.fg, alpha: A * (k ? 0.3 : 0.38) };
+    // Group consecutive ordinary clips only while their rounded fills are disjoint.
+    function flushClips() {
+      if (!run.length) return;
+      C.shape(c.graph, c.cut, c.cut.id + ' / xnTimeline clip ' + k + '_' + first, c.parent, run, clipPaint);
+      run = [];
+    }
     while (xp < 0.98 && idx < 6) {
       var len = Math.min(1 - xp, 0.14 + R.random(seed, k, idx, 2) * 0.26), cur = k === 0 && idx === 1;
-      if (cur) { c0 = xp; c1 = xp + len; }
-      H.rect(c, 'xnTimeline clip ' + k + '_' + idx, x0 + xp * w, y, Math.max(2, len * w - 3 * u), th, {
-        fill: cur ? ac : (k ? sub(c) : sc.fg), round: 2.5 * u, alpha: A * (cur ? 0.95 : k ? 0.3 : 0.38)
-      });
+      var x = x0 + xp * w, cw = Math.max(2, len * w - 3 * u);
+      if (cur) {
+        flushClips();
+        c0 = xp; c1 = xp + len;
+        H.rect(c, 'xnTimeline clip ' + k + '_' + idx, x, y, cw, th, { fill: ac, round: 2.5 * u, alpha: A * 0.95 });
+      } else {
+        if (x <= right) flushClips();
+        if (!run.length) first = idx;
+        run = run.concat(H.roundRectCmds(x + cw / 2 - c.comp.width / 2, c.comp.height / 2 - (y + th / 2), cw, th, 2.5 * u));
+        right = x + cw;
+      }
       xp += len + 0.012; idx++;
     }
+    flushClips();
   }
   var dur = Math.max(0.2, c.cut.dur || 1);
   var phLine = C.shape(c.graph, c.cut, c.cut.id + ' / xnTimeline playhead', c.parent, [['M', 0, 0], ['L', 0, -(h - tg - ruler + 2 * u)]], { stroke: sc.fg, width: Math.max(1.2, 1.6 * u), alpha: A });
@@ -629,9 +618,10 @@ reg('xnTrackList', function (c) {
   var P = c.preset.params || {}, sc = c.sc, u = H.decU(c), bb = H.decBB(c), seed = H.p(P, 'seed', c.cut.seed || 19);
   var fs = FS(c) * 0.9, rows = 3 + (cl(H.p(P, 'n', 1) | 0, 1, 3) > 2 ? 1 : 0), rh = fs * 1.9, w = 290 * u, h = rows * rh, cur = 1;
   var sp = spot(c, bb, w, h, P, 22 * u), A = sp.ok ? 1 : 0.3, ac = acc(c), base = (c.cut.line | 0) + 1, nx = fs * 1.9;
+  var seps = [], skels = [];
   for (var i = 0; i < rows; i++) {
     var y = sp.y + rh * (i + 0.5), is = i === cur;
-    if (i > 0) H.line(c, 'xnTrack sep ' + i, [[sp.x, sp.y + rh * i], [sp.x + w, sp.y + rh * i]], sub(c), Math.max(1, 0.8 * u), A * 0.3);
+    if (i > 0) seps.push([sp.x, sp.y + rh * i, sp.x + w, sp.y + rh * i]);
     if (is) {
       for (var k = 0; k < 3; k++) {
         (function (barIdx, yPos) {
@@ -646,10 +636,13 @@ reg('xnTrackList', function (c) {
       H.addText(c, 'xnTrack cur', clip(lineText(c), hasCJK(lineText(c)) ? 11 : 20), sp.x + nx, y, fs, { role: 'body', align: 'left', color: sc.fg });
     } else {
       if (!noNo(c)) H.addText(c, 'xnTrack num ' + i, pad2(Math.max(1, base - cur + i)), sp.x, y, fs * 0.85, { role: 'mono', align: 'left', color: sub(c) });
-      H.rect(c, 'xnTrack skel ' + i, sp.x + nx, y - fs * 0.22, w * (0.25 + 0.3 * R.random(seed, i, 5)), fs * 0.44, { fill: sub(c), round: fs * 0.22, alpha: A * 0.32 });
+      var sw = w * (0.25 + 0.3 * R.random(seed, i, 5)), sh = fs * 0.44;
+      skels = skels.concat(H.roundRectCmds(sp.x + nx + sw / 2 - c.comp.width / 2, c.comp.height / 2 - y, sw, sh, fs * 0.22));
     }
     if (!noTime(c)) H.addText(c, 'xnTrack tm ' + i, (2 + (R.hash(seed, i, 7) % 3)) + ':' + pad2(R.hash(seed, i, 8) % 60), sp.x + w, y, fs * 0.82, { role: 'mono', align: 'right', color: sub(c) });
   }
+  if (seps.length) C.shape(c.graph, c.cut, c.cut.id + ' / xnTrack seps', c.parent, H.segCmds(c, seps), { stroke: sub(c), width: Math.max(1, 0.8 * u), alpha: A * 0.3 });
+  if (skels.length) C.shape(c.graph, c.cut, c.cut.id + ' / xnTrack skels', c.parent, skels, { fill: sub(c), alpha: A * 0.32 });
   return { rows: rows };
 });
 
@@ -681,10 +674,13 @@ reg('xnBattery', function (c) {
   var sigW = 26 * u, batW = 34 * u, pcW = nn ? 0 : fs * 2.5, tmW = nt ? 0 : fs * 3.2, g = fs * 0.7;
   var w = sigW + g + tmW + (tmW ? g : 0) + pcW + batW + 4 * u, sp = spot(c, bb, w, hh, Object.assign({}, P, { corner: true }), 20 * u);
   var A = sp.ok ? 1 : 0.3, cy = sp.y + hh / 2, x = sp.x;
+  var signal = [];
   for (var i = 0; i < 4; i++) {
     var bhh = hh * (0.3 + 0.23 * i);
-    H.rect(c, 'xnBattery sig ' + i, x + i * 7 * u, sp.y + hh - bhh, 4.5 * u, bhh, { fill: sc.fg, alpha: A * 0.9 });
+    signal.push([x + i * 7 * u, sp.y + hh - bhh, 4.5 * u, bhh]);
   }
+  C.shape(c.graph, c.cut, c.cut.id + ' / xnBattery signal', c.parent,
+    H.rectCmds(c, signal), { fill: sc.fg, alpha: A * 0.9 });
   x += sigW + g;
   if (tmW) {
     var mm = R.hash(seed, 2) % 60, hr = 1 + (R.hash(seed, 1) % 12);
@@ -716,12 +712,19 @@ reg('xnSliders', function (c) {
   var fs = FS(c) * 0.85, n = Math.min(3, 1 + cl(H.p(P, 'n', 1) | 0, 1, 3)), labs = SL_LABS[(H.p(P, 'v', 0) | 0) % 3], rh = fs * 2.1, tr = 150 * u, nn = noNo(c);
   var lw0 = 0; labs.slice(0, n).forEach(function (s) { lw0 = Math.max(lw0, tw(s, fs, 0.1)); }); lw0 += fs * 0.9;
   var w = lw0 + tr + (nn ? 8 * u : fs * 2.2), h = n * rh, sp = spot(c, bb, w, h, P, 22 * u), A = sp.ok ? 1 : 0.3, ac = acc(c);
+  var tracks = [], fills = [], tgts = [], x0 = sp.x + lw0;
+  for (var i0 = 0; i0 < n; i0++) {
+    var y0 = sp.y + rh * (i0 + 0.5), tgt0 = 0.2 + 0.7 * R.random(seed, i0, 4);
+    tgts.push(tgt0);
+    tracks.push([x0, y0, x0 + tr, y0]);
+    fills.push([x0, y0, x0 + tr * tgt0, y0]);
+  }
+  C.shape(c.graph, c.cut, c.cut.id + ' / xnSlider tracks', c.parent, H.segCmds(c, tracks), { stroke: sub(c), width: Math.max(2, 3 * u), alpha: A * 0.4 });
+  C.shape(c.graph, c.cut, c.cut.id + ' / xnSlider fills', c.parent, H.segCmds(c, fills), { stroke: ac, width: Math.max(2, 3 * u), alpha: A });
   for (var i = 0; i < n; i++) {
     (function (idx) {
-      var y = sp.y + rh * (idx + 0.5), x0 = sp.x + lw0, tgt = 0.2 + 0.7 * R.random(seed, idx, 4);
+      var y = sp.y + rh * (idx + 0.5), tgt = tgts[idx];
       H.addText(c, 'xnSlider lb ' + idx, labs[idx], sp.x, y, fs, { role: 'body', align: 'left', color: sub(c) });
-      H.line(c, 'xnSlider track ' + idx, [[x0, y], [x0 + tr, y]], sub(c), Math.max(2, 3 * u), A * 0.4);
-      H.line(c, 'xnSlider fill ' + idx, [[x0, y], [x0 + tr * tgt, y]], ac, Math.max(2, 3 * u), A);
       var knob = H.circle(c, 'xnSlider knob ' + idx, x0 + tr * tgt, y, 7 * u, 7 * u, { fill: sc.fg, stroke: sc.bg, width: 2 * u, alpha: A });
       C.sample(c.graph, knob, c.cut.start, c.cut.end, function (f0) {
         var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
@@ -771,8 +774,12 @@ reg('xnPager', function (c) {
   function cx(i) { return sp.x + (i + 1) * (cs2 + g) + cs2 / 2; }
   var cy = sp.y + cs2 / 2;
   var activePill = H.rect(c, 'xnPager active', cx(act) - cs2 / 2, sp.y, cs2, cs2, { fill: ac, round: P.big ? cs2 / 2 : 4 * u, alpha: A });
+  var btns = [], rad = P.big ? cs2 / 2 : 4 * u;
+  for (var ib = 0; ib < n; ib++) {
+    if (ib !== act) btns = btns.concat(H.roundRectCmds(cx(ib) - c.comp.width / 2, c.comp.height / 2 - cy, cs2, cs2, rad));
+  }
+  if (btns.length) C.shape(c.graph, c.cut, c.cut.id + ' / xnPager btns', c.parent, btns, { stroke: sub(c), width: lw, alpha: A * 0.5 });
   for (var i = 0; i < n; i++) {
-    if (i !== act) H.rect(c, 'xnPager btn ' + i, cx(i) - cs2 / 2, sp.y, cs2, cs2, { stroke: sub(c), width: lw, round: P.big ? cs2 / 2 : 4 * u, alpha: A * 0.5 });
     if (nn) H.circle(c, 'xnPager d ' + i, cx(i), cy, 3 * u, 3 * u, { fill: i === act ? onC(c, ac) : sub(c), alpha: A });
     else H.addText(c, 'xnPager num ' + i, String(base + i + 1), cx(i), cy, fs, { role: 'mono', align: 'center', color: i === act ? onC(c, ac) : sub(c) });
   }
@@ -813,69 +820,29 @@ reg('xnKeycaps', function (c) {
   if (!ks.length) ks = ['L', 'Y', 'R', 'I', 'C'];
   var k = fs * 2, g = fs * 0.35, n = ks.length, ew = k * 1.8, w = n * (k + g) + ew, h = k + 5 * u;
   var sp = band(c, bb, w, h, P, 22 * u + bb.h * 0.05), A = sp.ok ? 1 : 0.3, ac = acc(c), lw = Math.max(1, 1.3 * u);
-  var useNative = !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
-  if (useNative && n >= 5) {
-    /* The n letter keys are identical, so 2 sources + 2 linearDistributions carry the
-       bases and tops and one shapeTimeOffset Stagger drives the 0.13 s press cascade.
-       The press beat is preserved; the fade-in now follows the same cascade (0.13 s step)
-       instead of the old 0.035 s step. The wider RETURN key keeps its own accent cap. */
-    var baseSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xnKeycap base source', c.parent,
-      G.rect(-k / 2, -k / 2, k, k), { stroke: sub(c), width: lw, round: 5 * u, alpha: A * 0.6 });
-    c.graph.byId[baseSrc].attrs.hidden = true;
-    C.duplicator(c.graph, c.cut, c.cut.id + ' / xnKeycap bases', c.parent, baseSrc,
-      'linearDistribution', {
-        'generator.count': n, 'generator.size': (n - 1) * (k + g), 'generator.direction': 0,
-        position: H.toScene(c, sp.x + k / 2 + (n - 1) * (k + g) / 2, sp.y + k / 2 + 5 * u)
+  var bases = [];
+  for (var b = 0; b <= n; b++) {
+    var bw = b === n ? ew : k, bx = sp.x + b * (k + g);
+    bases = bases.concat(H.roundRectCmds(bx + bw / 2 - c.comp.width / 2, c.comp.height / 2 - (sp.y + 5 * u + k / 2), bw, k, 5 * u));
+  }
+  C.shape(c.graph, c.cut, c.cut.id + ' / xnKeycap bases', c.parent, bases, { stroke: sub(c), width: lw, alpha: A * 0.6 });
+  for (var i = 0; i <= n; i++) {
+    (function (idx) {
+      var kw = idx === n ? ew : k, x = sp.x + idx * (k + g), y = sp.y;
+      // The sampled position is absolute in scene space, so the cap path is local.
+      var capId = C.shape(c.graph, c.cut, c.cut.id + ' / xnKeycap top ' + idx, c.parent,
+        H.roundRectCmds(0, 0, kw, k, 5 * u),
+        { fill: idx === n ? ac : sc.bg, stroke: idx === n ? ac : sc.fg, width: lw, alpha: A });
+      H.addText(c, 'xnKeycap ch ' + idx, idx === n ? 'RET' : ks[idx], x + kw / 2, y + k / 2, idx === n ? fs * 0.72 : fs, {
+        role: 'mono', align: 'center', color: idx === n ? onC(c, ac) : sc.fg
       });
-    var topSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xnKeycap top source', c.parent,
-      G.rect(-k / 2, -k / 2, k, k), { fill: sc.bg, stroke: sc.fg, width: lw, round: 5 * u, alpha: 1 });
-    c.graph.byId[topSrc].attrs.hidden = true;
-    C.sample(c.graph, topSrc, c.cut.start, c.cut.end, function (f0) {
-      var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
-      var dt = q.t - 0.4, pr = dt > 0 ? Math.exp(-dt * 9) : 0;
-      return { 'position.y': -pr * 4 * u, alpha: A * ein(q.t, 0.3) };
-    });
-    var topDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xnKeycap tops', c.parent, topSrc,
-      'linearDistribution', {
-        'generator.count': n, 'generator.size': (n - 1) * (k + g), 'generator.direction': 0,
-        position: H.toScene(c, sp.x + k / 2 + (n - 1) * (k + g) / 2, sp.y + k / 2)
+      C.sample(c.graph, capId, c.cut.start, c.cut.end, function (f0) {
+        var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
+        var tp = 0.4 + idx * 0.13, dt = q.t - tp, pr = dt > 0 ? Math.exp(-dt * 9) : 0;
+        var pt = H.toScene(c, x + kw / 2, y + k / 2 + pr * 4 * u);
+        return { 'position.x': pt[0], 'position.y': pt[1], alpha: A * q.o * ein(q.t, 0.3, idx * 0.035) };
       });
-    C.stagger(c.graph, c.cut, c.cut.id + ' / xnKeycap press', topDup, 0, 0.13 * c.comp.fps, topDup, 'shapeTimeOffset');
-    V.animate(c, topDup, function (env, f) { return { alpha: phaseOf(c, f).o }; });
-    for (var i = 0; i < n; i++) {
-      H.addText(c, 'xnKeycap ch ' + i, ks[i], sp.x + i * (k + g) + k / 2, sp.y + k / 2, fs, {
-        role: 'mono', align: 'center', color: sc.fg
-      });
-    }
-    var rx = sp.x + n * (k + g);
-    H.rect(c, 'xnKeycap base ' + n, rx, sp.y + 5 * u, ew, k, { stroke: sub(c), width: lw, round: 5 * u, alpha: A * 0.6 });
-    var retId = H.rect(c, 'xnKeycap top ' + n, rx, sp.y, ew, k, { fill: ac, stroke: ac, width: lw, round: 5 * u, alpha: A });
-    H.addText(c, 'xnKeycap ch ' + n, 'RET', rx + ew / 2, sp.y + k / 2, fs * 0.72, {
-      role: 'mono', align: 'center', color: onC(c, ac)
-    });
-    C.sample(c.graph, retId, c.cut.start, c.cut.end, function (f0) {
-      var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
-      var dt = q.t - (0.4 + n * 0.13), pr = dt > 0 ? Math.exp(-dt * 9) : 0;
-      var pt = H.toScene(c, rx + ew / 2, sp.y + k / 2 + pr * 4 * u);
-      return { 'position.x': pt[0], 'position.y': pt[1], alpha: A * q.o * ein(q.t, 0.3, n * 0.035) };
-    });
-  } else {
-    for (var i2 = 0; i2 <= n; i2++) {
-      (function (idx) {
-        var kw = idx === n ? ew : k, x = sp.x + idx * (k + g), y = sp.y;
-        H.rect(c, 'xnKeycap base ' + idx, x, sp.y + 5 * u, kw, k, { stroke: sub(c), width: lw, round: 5 * u, alpha: A * 0.6 });
-        var capId = H.rect(c, 'xnKeycap top ' + idx, x, y, kw, k, { fill: idx === n ? ac : sc.bg, stroke: idx === n ? ac : sc.fg, width: lw, round: 5 * u, alpha: A });
-        H.addText(c, 'xnKeycap ch ' + idx, idx === n ? 'RET' : ks[idx], x + kw / 2, y + k / 2, idx === n ? fs * 0.72 : fs, {
-          role: 'mono', align: 'center', color: idx === n ? onC(c, ac) : sc.fg
-        });
-        C.sample(c.graph, capId, c.cut.start, c.cut.end, function (f0) {
-          var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
-          var tp = 0.4 + idx * 0.13, dt = q.t - tp, pr = dt > 0 ? Math.exp(-dt * 9) : 0;
-          var pt = H.toScene(c, x + kw / 2, y + k / 2 + pr * 4 * u);
-          return { 'position.x': pt[0], 'position.y': pt[1], alpha: A * q.o * ein(q.t, 0.3, idx * 0.035) };
-        });
-      })(i2);
-    }
+    })(i);
   }
   return { keys: n + 1 };
 });
