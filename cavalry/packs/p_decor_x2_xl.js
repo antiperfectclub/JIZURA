@@ -197,6 +197,22 @@ reg('xlHopCorners', function (c) {
       })(k, j);
     }
   }
+  if (useNativeDecor(c)) {
+    /* Corner dots are a plain 2x2 grid; the sequential idx*0.05 reveal becomes a
+       shapeTimeOffset stagger. The corner brackets above stay baked: only one or two
+       are lit at a time and the lit corner cycles, which no stagger expresses. */
+    var dotSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xlHopDot source', c.parent,
+      G.ellipse(0, 0, 2.4 * u, 2.4 * u), { fill: subOf(c), alpha: 1 });
+    c.graph.byId[dotSrc].attrs.hidden = true;
+    var dotDup = C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / xlHopDots', c.parent, dotSrc,
+      2, 2, f.w, f.h, { position: H.toScene(c, f.cx, f.cy) });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / xlHopDot reveal', dotDup,
+      0, 0.15 * c.comp.fps, dotDup, 'shapeTimeOffset');
+    C.sample(c.graph, dotDup, c.cut.start, c.cut.end, function (f0) {
+      var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
+      return { alpha: 0.7 * q.o * ein(q.t, 0.3) };
+    });
+  } else {
   corners.forEach(function (pt, idx) {
     var did = H.circle(c, 'xlHopDot ' + idx, pt[0], pt[1], 2.4 * u, 2.4 * u, { fill: subOf(c), alpha: 0.7 });
     C.sample(c.graph, did, c.cut.start, c.cut.end, function (f0) {
@@ -204,6 +220,7 @@ reg('xlHopCorners', function (c) {
       return { alpha: 0.7 * q.o * ein(q.t, 0.3, idx * 0.05) };
     });
   });
+  }
   return { count: ids.length };
 });
 
@@ -791,12 +808,37 @@ reg('xlCaliper', function (c) {
   if (X1 <= X0 + 10) return { skip: true };
   var beamPts = [M(X1, ci), M(X0, ci), M(X0, co), M(X1, co), M(X1, ci)];
   var beamId = H.poly(c, 'xlCaliper beam', beamPts, false, { stroke: sc.fg, width: Math.max(0.8, 1.8 * u), alpha: 1 });
-  var tk = [];
-  for (var i = 0, x = xa; x < X1 - 2 * u && i < 120; i++, x += 11 * u) {
-    var A = M(x, ci), B = M(x, ci + s * (i % 5 ? 6 : 12) * u);
-    tk.push([A[0], A[1], B[0], B[1]]);
+  var xs = [];
+  for (var i = 0, x = xa; x < X1 - 2 * u && i < 120; i++, x += 11 * u) xs.push(x);
+  var tickIds = [];
+  if (useNativeDecor(c) && xs.length >= 4) {
+    /* Ruler ticks are a uniform linear row. Two distributions reproduce the major/minor
+       tiers exactly: a 6u tick at every position, with a 12u tick overlaid every fifth
+       position (same origin/stroke, so the shorter tick underneath is fully covered). */
+    var tickTier = function (name, count, step, lastX, len) {
+      var A = M(xs[0], ci), B = M(xs[0], ci + s * len);
+      var src = C.shape(c.graph, c.cut, c.cut.id + ' / xlCaliper ' + name + ' source', c.parent,
+        [['M', 0, 0], ['L', B[0] - A[0], -(B[1] - A[1])]],
+        { stroke: sc.fg, width: Math.max(0.6, 1.2 * u), alpha: 1 });
+      c.graph.byId[src].attrs.hidden = true;
+      var midPt = M((xs[0] + lastX) / 2, ci);
+      return C.duplicator(c.graph, c.cut, c.cut.id + ' / xlCaliper ' + name, c.parent, src, 'linearDistribution', {
+        'generator.count': count, 'generator.size': (count - 1) * step,
+        'generator.direction': ax.vert ? 1 : 0,
+        position: H.toScene(c, midPt[0], midPt[1])
+      });
+    };
+    var majorCount = Math.floor((xs.length - 1) / 5) + 1;
+    tickIds.push(tickTier('ticks', xs.length, 11 * u, xs[xs.length - 1], 6 * u));
+    tickIds.push(tickTier('major ticks', majorCount, 55 * u, xs[(majorCount - 1) * 5], 12 * u));
+  } else {
+    var tk = [];
+    xs.forEach(function (x, i) {
+      var A = M(x, ci), B = M(x, ci + s * (i % 5 ? 6 : 12) * u);
+      tk.push([A[0], A[1], B[0], B[1]]);
+    });
+    tickIds.push(C.shape(c.graph, c.cut, c.cut.id + ' / xlCaliper ticks', c.parent, H.segCmds(c, tk), { stroke: sc.fg, width: Math.max(0.6, 1.2 * u), alpha: 0.8 }));
   }
-  var ticksId = C.shape(c.graph, c.cut, c.cut.id + ' / xlCaliper ticks', c.parent, H.segCmds(c, tk), { stroke: sc.fg, width: Math.max(0.6, 1.2 * u), alpha: 0.8 });
   function jawPts(jx, d) {
     return [M(jx - d * 13 * u, ci), M(jx - d * 13 * u, ci - s * jl * 0.55), M(jx, ci - s * jl), M(jx, ci)];
   }
@@ -820,11 +862,17 @@ reg('xlCaliper', function (c) {
     var q = phaseOf(c, Math.round(env.t * c.comp.fps));
     return { alpha: q.ok ? ein(q.t, 0.3, 0.3) * q.o : 0 };
   });
-  [beamId, ticksId, jawFixId].forEach(function (id, idx) {
+  [beamId, jawFixId].forEach(function (id) {
     if (!id) return;
     C.sample(c.graph, id, c.cut.start, c.cut.end, function (f0) {
       var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
-      return { alpha: (idx === 1 ? 0.8 : 1) * ein(q.t, 0.3, 0, E.outCubic) * q.o };
+      return { alpha: ein(q.t, 0.3, 0, E.outCubic) * q.o };
+    });
+  });
+  tickIds.forEach(function (id) {
+    C.sample(c.graph, id, c.cut.start, c.cut.end, function (f0) {
+      var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
+      return { alpha: 0.8 * ein(q.t, 0.3, 0, E.outCubic) * q.o };
     });
   });
   return { beam: beamId };
@@ -839,15 +887,39 @@ reg('xlProtractor', function (c) {
   function pt(d, r) { return ax.M(ca + Math.cos(d * DEG) * r, b.edge + b.s * Math.sin(d * DEG) * r); }
   var origin = pt(0, 0), arc = [];
   for (var i = 0; i <= 40; i++) arc.push(pt(180 * i / 40, Rr));
-  var k = Rr / (150 * u), tk = [];
-  for (var d = 0; d <= 180; d += 5) {
-    var l = (d % 30 === 0 ? 17 : d % 10 === 0 ? 10 : 6) * u * cl(k, 0.6, 1.2), A = pt(d, Rr), B = pt(d, Rr - l);
-    tk.push([A[0], A[1], B[0], B[1]]);
-  }
+  var k = Rr / (150 * u);
   var baseA = ax.M(ca - Rr, b.edge), baseB = ax.M(ca + Rr, b.edge);
   var baseId = H.line(c, 'xlProtractor base', [baseA, baseB], sc.fg, 1.8 * u, 1);
   var arcId = H.poly(c, 'xlProtractor arc', arc, false, { stroke: sc.fg, width: Math.max(1, 2.2 * u), alpha: 1 });
-  var ticksId = C.shape(c.graph, c.cut, c.cut.id + ' / xlProtractor ticks', c.parent, H.segCmds(c, tk), { stroke: sc.fg, width: Math.max(0.6, 1.2 * u), alpha: 0.85 });
+  var tickIds = [];
+  if (useNativeDecor(c)) {
+    /* 37 radial ticks = one tick shape at size-0 linearDistribution plus a shapeRotation
+       stagger sweeping the half circle (scene rotation is CCW, hence the sign flip for
+       horizontal text). The 6/10/17 length tiers are three overlaid distributions
+       (every 5/10/30 degrees); longer tiers fully cover the shorter tick beneath. */
+    var rotEnd = (ax.vert ? b.s : -b.s) * 180;
+    [[37, 6, 'ticks'], [19, 10, 'mid ticks'], [7, 17, 'major ticks']].forEach(function (tier) {
+      var len = tier[1] * u * cl(k, 0.6, 1.2), A = pt(0, Rr), B = pt(0, Rr - len);
+      var src = C.shape(c.graph, c.cut, c.cut.id + ' / xlProtractor ' + tier[2] + ' source', c.parent,
+        [['M', A[0] - origin[0], -(A[1] - origin[1])], ['L', B[0] - origin[0], -(B[1] - origin[1])]],
+        { stroke: sc.fg, width: Math.max(0.6, 1.2 * u), alpha: 1 });
+      c.graph.byId[src].attrs.hidden = true;
+      var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xlProtractor ' + tier[2], c.parent, src, 'linearDistribution', {
+        'generator.count': tier[0], 'generator.size': 0, 'generator.direction': 0,
+        position: H.toScene(c, origin[0], origin[1])
+      });
+      C.stagger(c.graph, c.cut, c.cut.id + ' / xlProtractor ' + tier[2] + ' rotation', dup,
+        0, rotEnd, dup, 'shapeRotation');
+      tickIds.push(dup);
+    });
+  } else {
+    var tk = [];
+    for (var d = 0; d <= 180; d += 5) {
+      var l = (d % 30 === 0 ? 17 : d % 10 === 0 ? 10 : 6) * u * cl(k, 0.6, 1.2), A = pt(d, Rr), B = pt(d, Rr - l);
+      tk.push([A[0], A[1], B[0], B[1]]);
+    }
+    tickIds.push(C.shape(c.graph, c.cut, c.cut.id + ' / xlProtractor ticks', c.parent, H.segCmds(c, tk), { stroke: sc.fg, width: Math.max(0.6, 1.2 * u), alpha: 0.85 }));
+  }
   var tg = 25 + H.p(P, 'r', 0.5) * 130, N = pt(tg, Rr * 0.84);
   var needleId = segStroke(c, 'xlProtractor needle', origin[0], origin[1], N[0], N[1], acc(c), 3 * u, function (q) {
     if (!q.ok) return { alpha: 0 };
@@ -863,11 +935,17 @@ reg('xlProtractor', function (c) {
       return { alpha: t > 0 ? ein(t, 0.3, 0.5) * o : 0 };
     });
   }
-  [baseId, arcId, ticksId].forEach(function (id, idx) {
+  [baseId, arcId].forEach(function (id) {
     if (!id) return;
     C.sample(c.graph, id, c.cut.start, c.cut.end, function (f0) {
       var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
-      return { alpha: (idx === 2 ? 0.85 : 1) * Math.min(1, q.o * 1.5) * ein(q.t, 0.65, 0, E.inOutCubic) };
+      return { alpha: Math.min(1, q.o * 1.5) * ein(q.t, 0.65, 0, E.inOutCubic) };
+    });
+  });
+  tickIds.forEach(function (id) {
+    C.sample(c.graph, id, c.cut.start, c.cut.end, function (f0) {
+      var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
+      return { alpha: 0.85 * Math.min(1, q.o * 1.5) * ein(q.t, 0.65, 0, E.inOutCubic) };
     });
   });
   return { arc: arcId, needle: needleId };
@@ -892,12 +970,28 @@ reg('xlAngleMark', function (c) {
   function ray(d, r) { return [Vpt[0] + dir * Math.cos(d * DEG) * r, Vpt[1] + sy * Math.sin(d * DEG) * r]; }
   var A = ray(0, len), B = ray(th, len), ra = len * 0.42, arc = [];
   for (var i = 0; i <= 14; i++) arc.push(ray(th * i / 14, ra));
-  var dSegs = [];
-  for (var d = 0; d < len; d += 14 * u) {
-    var p0 = ray(0, d), p1 = ray(0, Math.min(len, d + 8 * u));
-    dSegs.push([p0[0], p0[1], p1[0], p1[1]]);
+  var baseId;
+  if (useNativeDecor(c)) {
+    /* Dashed baseline is a uniform dash row along the ray. The final dash is no longer
+       truncated at len, so it may overshoot the ray end by under 8u. */
+    var dashCount = Math.ceil(len / (14 * u));
+    var dashSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xlAngle dash source', c.parent,
+      [['M', 0, 0], ['L', dir * 8 * u, 0]],
+      { stroke: sc.fg, width: Math.max(0.8, 1.8 * u), alpha: 1 });
+    c.graph.byId[dashSrc].attrs.hidden = true;
+    baseId = C.duplicator(c.graph, c.cut, c.cut.id + ' / xlAngle base', c.parent, dashSrc, 'linearDistribution', {
+      'generator.count': dashCount, 'generator.size': (dashCount - 1) * 14 * u,
+      'generator.direction': 0,
+      position: H.toScene(c, Vpt[0] + dir * (dashCount - 1) * 7 * u, Vpt[1])
+    });
+  } else {
+    var dSegs = [];
+    for (var d = 0; d < len; d += 14 * u) {
+      var p0 = ray(0, d), p1 = ray(0, Math.min(len, d + 8 * u));
+      dSegs.push([p0[0], p0[1], p1[0], p1[1]]);
+    }
+    baseId = C.shape(c.graph, c.cut, c.cut.id + ' / xlAngle base', c.parent, H.segCmds(c, dSegs), { stroke: sc.fg, width: Math.max(0.8, 1.8 * u), alpha: 0.7 });
   }
-  var baseId = C.shape(c.graph, c.cut, c.cut.id + ' / xlAngle base', c.parent, H.segCmds(c, dSegs), { stroke: sc.fg, width: Math.max(0.8, 1.8 * u), alpha: 0.7 });
   var rayId = segStroke(c, 'xlAngle ray', Vpt[0], Vpt[1], B[0], B[1], col, 3 * u, function (q) {
     if (!q.ok) return { alpha: 0 };
     var e = ein(q.t, 0.4) * q.o;
@@ -1204,12 +1298,30 @@ reg('xlCutLine', function (c) {
   var P = c.preset.params || {}, bb = H.decBB(c), u = H.decU(c), sc = c.sc;
   var ax = axesOf(c, bb), b = sideBand(c, ax, 56 * u, !!P.low, 16 * u + (ax.C1 - ax.C0) * 0.08), rev = !!P.right;
   function X(a) { return rev ? ax.AM - a : a; }
-  var segs = [], step = 23 * u;
-  for (var a = ax.AM * 0.03; a < ax.AM * 0.88; a += step) {
-    var p0 = ax.M(X(a), b.c), p1 = ax.M(X(Math.min(ax.AM * 0.88, a + 14 * u)), b.c);
-    segs.push([p0[0], p0[1], p1[0], p1[1]]);
+  var step = 23 * u, dashId;
+  if (useNativeDecor(c)) {
+    /* Cut dashes are a uniform row along the band axis (40+ dashes at any comp size).
+       The final dash is no longer truncated at 0.88*AM, overshooting by under 14u. */
+    var aFirst = ax.AM * 0.03, dashCount = Math.ceil((ax.AM * 0.88 - aFirst) / step);
+    var pA = ax.M(X(aFirst), b.c), pB = ax.M(X(aFirst + 14 * u), b.c);
+    var dashSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xlCutLine dash source', c.parent,
+      [['M', 0, 0], ['L', pB[0] - pA[0], -(pB[1] - pA[1])]],
+      { stroke: sc.fg, width: Math.max(1, 2.2 * u), alpha: 1 });
+    c.graph.byId[dashSrc].attrs.hidden = true;
+    var midPt = ax.M(X(aFirst + (dashCount - 1) * step / 2), b.c);
+    dashId = C.duplicator(c.graph, c.cut, c.cut.id + ' / xlCutLine dashes', c.parent, dashSrc, 'linearDistribution', {
+      'generator.count': dashCount, 'generator.size': (dashCount - 1) * step,
+      'generator.direction': ax.vert ? 1 : 0,
+      position: H.toScene(c, midPt[0], midPt[1])
+    });
+  } else {
+    var segs = [];
+    for (var a = ax.AM * 0.03; a < ax.AM * 0.88; a += step) {
+      var p0 = ax.M(X(a), b.c), p1 = ax.M(X(Math.min(ax.AM * 0.88, a + 14 * u)), b.c);
+      segs.push([p0[0], p0[1], p1[0], p1[1]]);
+    }
+    dashId = C.shape(c.graph, c.cut, c.cut.id + ' / xlCutLine dashes', c.parent, H.segCmds(c, segs), { stroke: sc.fg, width: Math.max(1, 2.2 * u), alpha: 0.9 });
   }
-  var dashId = C.shape(c.graph, c.cut, c.cut.id + ' / xlCutLine dashes', c.parent, H.segCmds(c, segs), { stroke: sc.fg, width: Math.max(1, 2.2 * u), alpha: 0.9 });
   var rig = c.graph.add('null', c.cut.id + ' / xlCutLine scissors', c.parent, c.cut.start, c.cut.end, {
     rotation: -((ax.vert ? 90 : 0) + (rev ? 180 : 0))
   });

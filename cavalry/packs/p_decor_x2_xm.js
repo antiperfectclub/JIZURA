@@ -23,6 +23,10 @@ function useExperimentalNativeDecor(c) {
   return !!(hp && hp.experimentalDecor === true && hp.duplicator !== false && hp.subMesh !== false);
 }
 
+function useDup(c) {
+  return !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
+}
+
 function acc(c) { return H.accCol(c.sc, c.sc.bg, false); }
 function acc2(c) { return H.accCol(c.sc, c.sc.bg, true); }
 function sub(c) { return H.subCol(c.sc, c.sc.bg); }
@@ -71,6 +75,36 @@ reg('xmSettle', 'front', function (c) {
   var lev = []; for (var b0 = 0; b0 < nb; b0++) lev.push(0);
   var span = cl(((c.cut && c.cut.dur) || 2) * 0.32, 0.5, 2), cols = [sc.fg, acc(c), acc2(c)];
   var ids = [];
+  if (useDup(c) && N >= 4) {
+    /* Settling blocks as a random field over the stacking band; the source
+       carries the fall+bounce, Stagger(shapeTimeOffset) the random start times
+       (distribution order is already shuffled). Bin stacking and the exit
+       scatter are approximated away. */
+    var hr0 = sz * 0.43;
+    var settleSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xmSettle source', c.parent,
+      G.rect(-hr0, -hr0, hr0 * 2, hr0 * 2), { fill: cols[0], alpha: 1 });
+    c.graph.byId[settleSrc].attrs.hidden = true;
+    C.sample(c.graph, settleSrc, c.cut.start, c.cut.end, function (f0) {
+      var ph = phaseOf(c, f0, true); if (!ph.ok) return { alpha: 0 };
+      var q = cl(ph.t / 0.6); if (q <= 0) return { alpha: 0 };
+      var b2 = cl((ph.t - 0.6) / 0.22);
+      var dy = (1 - E.inQuad(q)) * Hh * 0.3 + Math.sin(Math.PI * b2) * sz * 0.4;
+      return { 'position.y': dy, alpha: 0.92 };
+    });
+    var settleDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xmSettle duplicator', c.parent, settleSrc, 'randomDistribution', {
+      'generator.count': N, 'generator.size': [xw, sz * 4], 'generator.randomSeed': s,
+      position: H.toScene(c, xa + xw / 2, base - sz * 2)
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / xmSettle start delay', settleDup, 0, span * c.comp.fps, settleDup, 'shapeTimeOffset');
+    var settleCols = [];
+    for (var ci = 0; ci < N; ci++) settleCols.push(cols[ci % 5 === 0 ? 1 : ci % 7 === 0 ? 2 : 0]);
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / xmSettle palette', c.parent, settleCols, settleDup, 'colors');
+    C.sample(c.graph, settleDup, c.cut.start, c.cut.end, function (f0) {
+      var ph = phaseOf(c, f0, true);
+      return { alpha: ph.ok ? ph.o : 0 };
+    });
+    return { count: N };
+  }
   for (var i = 0; i < N; i++) {
     (function (idx) {
       var b = Math.min(nb - 1, Math.floor(R.random(s, idx, 1) * nb)), L = lev[b]++;
@@ -104,6 +138,27 @@ reg('xmSwarm', 'front', function (c) {
     return [x, bb.cy + (d >= 0 ? 1 : -1) * Math.sqrt(d * d + hy * hy)];
   }
   var dashL = 22 * u;
+  if (useDup(c) && M >= 4) {
+    /* Swarm dashes as a random field; Oscillator(shapePosition.x) replaces the
+       streaming wrap, so dashes surge back and forth instead of looping past.
+       Text-box avoidance and velocity rotation are dropped. */
+    var swarmSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xmSwarm source', c.parent,
+      [['M', -dashL / 2, 0], ['L', dashL / 2, 0]], { stroke: sc.fg, width: Math.max(1, 3.6 * u), alpha: 1 });
+    c.graph.byId[swarmSrc].attrs.hidden = true;
+    var swarmDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xmSwarm duplicator', c.parent, swarmSrc, 'randomDistribution', {
+      'generator.count': M, 'generator.size': [W, Hh], 'generator.randomSeed': s
+    });
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / xmSwarm surge', c.parent,
+      { frequency: 0.08 * sp, amplitude: dir * W * 0.4 }, swarmDup, 'shapePosition.x');
+    var swarmCols = [];
+    for (var ci2 = 0; ci2 < M; ci2++) swarmCols.push(ci2 % 6 === 0 ? acc(c) : sc.fg);
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / xmSwarm palette', c.parent, swarmCols, swarmDup, 'colors');
+    C.sample(c.graph, swarmDup, c.cut.start, c.cut.end, function (f0) {
+      var ph = phaseOf(c, f0, true); if (!ph.ok) return { alpha: 0 };
+      return { alpha: 0.8 * ein(ph.t, 0.5, 0, E.outCubic) * ph.o };
+    });
+    return { count: M };
+  }
   for (var i = 0; i < M; i++) {
     (function (idx) {
       var id = C.shape(c.graph, c.cut, c.cut.id + ' / xmSwarm ' + idx, c.parent, [['M', -dashL / 2, 0], ['L', dashL / 2, 0]], {
@@ -254,6 +309,45 @@ reg('xmPendulum', 'front', function (c) {
   var wid = Math.min(Math.max(bb.w, 280 * u), W - m * 4), xa = cl(bb.cx - wid / 2, m * 2, W - m * 2 - wid), xb = xa + wid;
   var N = cl(Math.round(wid / (46 * u)), 5, 17), k0 = 8, Tc = 16 / spFactor(c);
   H.line(c, 'xmPendulum bar', [[xa, py], [xb, py]], sc.fg, 2.2 * u, 1);
+  if (useDup(c) && N >= 4) {
+    /* Pendulum wave: wire and bob rows as two linearDistributions sharing the
+       same behaviours. Stagger(shapeScale) is the length gradient (longest
+       first), Oscillator(shapeRotation) the swing, Stagger(shapeTimeOffset)
+       the phase spread that stands in for the frequency gradient. */
+    var pendSpan = wid * (N - 1) / N, pendPos = H.toScene(c, (xa + xb) / 2, py);
+    var wireSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xmPendulum wire source', c.parent,
+      [['M', 0, 0], ['L', 0, -Lmax]], { stroke: sub(c), width: Math.max(0.8, 1.6 * u), alpha: 0.85 });
+    c.graph.byId[wireSrc].attrs.hidden = true;
+    var bobSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xmPendulum bob source', c.parent,
+      G.ellipse(0, -Lmax, rb, rb), { fill: sc.fg, alpha: 1 });
+    c.graph.byId[bobSrc].attrs.hidden = true;
+    [wireSrc, bobSrc].forEach(function (srcId) {
+      C.sample(c.graph, srcId, c.cut.start, c.cut.end, function (f0) {
+        var ph = phaseOf(c, f0, true); if (!ph.ok) return { 'scale.y': 0.01, alpha: 0 };
+        return { 'scale.y': Math.max(0.01, ein(ph.t, 0.5, 0, E.outCubic)), alpha: 1 };
+      });
+    });
+    var wireDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xmPendulum wires', c.parent, wireSrc, 'linearDistribution', {
+      'generator.count': N, 'generator.size': pendSpan, 'generator.direction': 0, position: pendPos
+    });
+    var bobDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xmPendulum bobs', c.parent, bobSrc, 'linearDistribution', {
+      'generator.count': N, 'generator.size': pendSpan, 'generator.direction': 0, position: pendPos.slice()
+    });
+    [wireDup, bobDup].forEach(function (dupId, di) {
+      C.stagger(c.graph, c.cut, c.cut.id + ' / xmPendulum length ' + di, dupId, 1, 0.25, dupId, 'shapeScale');
+      C.oscillator(c.graph, c.cut, c.cut.id + ' / xmPendulum swing ' + di, c.parent,
+        { frequency: k0 / Tc, amplitude: 24 }, dupId, 'shapeRotation');
+      C.stagger(c.graph, c.cut, c.cut.id + ' / xmPendulum phase ' + di, dupId, 0, Tc / k0 * c.comp.fps, dupId, 'shapeTimeOffset');
+      C.sample(c.graph, dupId, c.cut.start, c.cut.end, function (f0) {
+        var ph = phaseOf(c, f0, true);
+        return { alpha: ph.ok ? ph.o : 0 };
+      });
+    });
+    var bobCols = [];
+    for (var ci3 = 0; ci3 < N; ci3++) bobCols.push(ci3 % 4 === 0 ? acc(c) : sc.fg);
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / xmPendulum bob palette', c.parent, bobCols, bobDup, 'colors');
+    return { count: N };
+  }
   for (var i = 0; i < N; i++) {
     (function (idx) {
       var x = mix(xa, xb, (idx + 0.5) / N), fq = k0 + idx * 8 / N, L = Lmax * Math.pow(k0 / fq, 2);
@@ -276,6 +370,40 @@ reg('xmFountain', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c), bb = H.decBB(c);
   var s = H.p(P, 'seed', c.cut.seed || 7), M = 28 + cl(H.p(P, 'n', 1) | 0, 1, 3) * 8, Tl = 1.25 / spFactor(c), Tf = Tl * 0.94;
   var ems = P.corner ? [0.12, 0.88] : [P.right ? 0.86 : 0.14], count = 0;
+  if (useDup(c) && M >= 4) {
+    /* Fountain droplets as a random column above each emitter; the source
+       carries the life-cycle shrink/fade, Stagger(shapeTimeOffset) spreads the
+       launch phases, Oscillator(shapePosition.y) is the rise/fall. */
+    ems.forEach(function (em, k) {
+      var dropSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xmFountain source ' + k, c.parent,
+        G.ellipse(0, 0, 7.5 * u, 7.5 * u), { fill: sc.fg, alpha: 1 });
+      c.graph.byId[dropSrc].attrs.hidden = true;
+      C.sample(c.graph, dropSrc, c.cut.start, c.cut.end, function (f0) {
+        var q = phaseOf(c, f0, true); if (!q.ok) return { alpha: 0 };
+        var a = mod(q.t, Tl);
+        if (a > Tf) return { alpha: 0 };
+        var s0 = 1 - 0.45 * a / Tf;
+        return { 'scale.x': s0, 'scale.y': s0, alpha: cl(a * 8) };
+      });
+      var dropDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xmFountain duplicator ' + k, c.parent, dropSrc, 'randomDistribution', {
+        'generator.count': M, 'generator.size': [Math.min(W, Hh) * 0.22, Hh * 0.5], 'generator.randomSeed': s + k,
+        position: H.toScene(c, W * em, Hh * 0.72)
+      });
+      C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / xmFountain scale ' + k, c.parent, 0.7, 1.3, s + k, dropDup, 'shapeScale');
+      C.stagger(c.graph, c.cut, c.cut.id + ' / xmFountain phase ' + k, dropDup, 0, Tl * c.comp.fps, dropDup, 'shapeTimeOffset');
+      C.oscillator(c.graph, c.cut, c.cut.id + ' / xmFountain rise ' + k, c.parent,
+        { frequency: 1 / Tl, amplitude: Hh * 0.22 }, dropDup, 'shapePosition.y');
+      var dropCols = [];
+      for (var ci4 = 0; ci4 < M; ci4++) dropCols.push(ci4 % 3 === 0 ? acc(c) : ci4 % 5 === 0 ? acc2(c) : sc.fg);
+      C.colorArray(c.graph, c.cut, c.cut.id + ' / xmFountain palette ' + k, c.parent, dropCols, dropDup, 'colors');
+      C.sample(c.graph, dropDup, c.cut.start, c.cut.end, function (f0) {
+        var q = phaseOf(c, f0, true);
+        return { alpha: q.ok ? q.o : 0 };
+      });
+      count += M;
+    });
+    return { count: count };
+  }
   ems.forEach(function (em, k) {
     for (var i = 0; i < M; i++) {
       (function (emX, idx, kIdx) {
@@ -309,6 +437,36 @@ reg('xmDominoes', 'front', function (c) {
   var lenAll = Math.max(40 * u, xb - xa - h * 0.9), N = cl(Math.ceil(lenAll / (h * 0.66)) + 1, 4, 32), pitch = lenAll / (N - 1);
   var thMax = Math.min(Math.acos(cl(w / pitch, 0, 1)) * 0.985 / DEG, 86), rate = 15 * spFactor(c), Tf = (N + 3) / rate, T = 2 * Tf + 1.3;
   H.line(c, 'xmDominoes floor', [[xa, yb], [xb, yb]], sub(c), 1.4 * u, 0.7);
+  if (useDup(c) && N >= 4) {
+    /* Domino row as one linearDistribution; the source carries the fall cycle
+       and Stagger(shapeTimeOffset) delays it domino by domino. The reset wave
+       becomes a common fade on the duplicator. */
+    var domSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xmDomino source', c.parent,
+      G.rect(dir > 0 ? -w : 0, 0, w, h), { fill: sc.fg, alpha: 0.9 });
+    c.graph.byId[domSrc].attrs.hidden = true;
+    C.sample(c.graph, domSrc, c.cut.start, c.cut.end, function (f0) {
+      var ph = phaseOf(c, f0, true); if (!ph.ok) return { 'scale.y': 0.001, alpha: 0 };
+      var he = ein(ph.t, 0.3, 0, E.outBack);
+      var tc = ph.t > 0.5 ? mod(ph.t - 0.5, T) : -1;
+      var an = tc < 0 ? 0 : thMax * E.inQuad(cl(tc * rate / 2.2));
+      return { rotation: -(dir * an), 'scale.y': Math.max(0.005, he), alpha: 0.9 };
+    });
+    var domDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xmDominoes duplicator', c.parent, domSrc, 'linearDistribution', {
+      'generator.count': N, 'generator.size': (N - 1) * pitch, 'generator.direction': 0,
+      position: H.toScene(c, dir > 0 ? xa + lenAll / 2 + w / 2 : xb - lenAll / 2 - w / 2, yb)
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / xmDomino fall delay', domDup,
+      dir > 0 ? 0 : (N - 1) / rate * c.comp.fps, dir > 0 ? (N - 1) / rate * c.comp.fps : 0,
+      domDup, 'shapeTimeOffset');
+    var domCols = [];
+    for (var ci5 = 0; ci5 < N; ci5++) domCols.push((dir > 0 ? ci5 === 0 : ci5 === N - 1) ? acc(c) : sc.fg);
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / xmDomino palette', c.parent, domCols, domDup, 'colors');
+    C.sample(c.graph, domDup, c.cut.start, c.cut.end, function (f0) {
+      var ph = phaseOf(c, f0, true);
+      return { alpha: ph.ok ? ph.o : 0 };
+    });
+    return { count: N };
+  }
   for (var i = 0; i < N; i++) {
     (function (idx) {
       var x = dir > 0 ? xa + idx * pitch : xb - idx * pitch;
@@ -372,6 +530,33 @@ reg('xmConveyor', 'front', function (c) {
   var len = xb - xa, yT = bd.y + 58 * u, bt = 16 * u, cx = (xa + xb) / 2;
   var beltId = C.shape(c.graph, c.cut, c.cut.id + ' / xmConveyor belt', c.parent, H.roundRectCmds(cx - W / 2, c.comp.height / 2 - (yT + bt / 2), len, bt, bt / 2), { stroke: sc.fg, width: Math.max(1, 2.6 * u), alpha: 1 });
   var cnt = Math.ceil(len / spc) + 1, loop = cnt * spc, cols = [sc.fg, acc(c), acc2(c)];
+  if (useDup(c) && cnt >= 4) {
+    /* Conveyor items as one linearDistribution marching by one spacing and
+       wrapping (items are interchangeable, so the loop is seamless). Mixed
+       item shapes collapse to one rounded block; the fall-off at the end is
+       dropped. */
+    var itemSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xmConveyor item source', c.parent,
+      H.roundRectCmds(0, 0, sz * 1.8, sz * 1.8, sz * 0.35), { fill: cols[0], alpha: 1 });
+    c.graph.byId[itemSrc].attrs.hidden = true;
+    var beltMidSc = H.toScene(c, cx, yT - sz - 2 * u);
+    var itemDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xmConveyor items', c.parent, itemSrc, 'linearDistribution', {
+      'generator.count': cnt, 'generator.size': (cnt - 1) * spc, 'generator.direction': 0,
+      position: beltMidSc
+    });
+    var itemCols = [];
+    for (var ci6 = 0; ci6 < cnt; ci6++) itemCols.push(cols[Math.floor(R.random(s, ci6, 2) * 3)]);
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / xmConveyor palette', c.parent, itemCols, itemDup, 'colors');
+    C.sample(c.graph, itemDup, c.cut.start, c.cut.end, function (f0) {
+      var ph = phaseOf(c, f0, true); if (!ph.ok) return { alpha: 0 };
+      var shift = dir * mod(ph.t * v, spc);
+      return { 'position.x': beltMidSc[0] + shift, alpha: ph.o };
+    });
+    C.sample(c.graph, beltId, c.cut.start, c.cut.end, function (f0) {
+      var ph = phaseOf(c, f0, true); if (!ph.ok) return { alpha: 0 };
+      return { 'scale.x': Math.max(0.01, ein(ph.t, 0.45, 0, E.outCubic)), alpha: ph.o };
+    });
+    return { belt: beltId };
+  }
   for (var i = 0; i < cnt; i++) {
     (function (idx) {
       var ty = Math.floor(R.random(s, idx, 1) * 3), col = cols[Math.floor(R.random(s, idx, 2) * 3)];
@@ -402,6 +587,49 @@ reg('xmStairs', 'front', function (c) {
   var X0 = P.right ? W : 0, Y0 = P.low ? Hh : 0, idx = 0;
   function cellX(j) { return sx > 0 ? X0 + j * b : X0 - (j + 1) * b; }
   function cellY(i) { return sy > 0 ? Y0 + i * b : Y0 - (i + 1) * b; }
+  var stairsHit = false;
+  for (var hi = 0; hi < S && !stairsHit; hi++) for (var hj = 0; hj < S - hi; hj++) {
+    if (H.hitBB(cellX(hj) + g / 2, cellY(hi) + g / 2, cellX(hj) + g / 2 + b, cellY(hi) + g / 2 + b, bb, 8 * u)) stairsHit = true;
+  }
+  if (useDup(c) && S >= 4 && !stairsHit) {
+    /* Staircase rows as linearDistributions (row i has S-i blocks); diagonal
+       accent is the last ColorArray entry of each row, drop-in delay is
+       Stagger(shapeTimeOffset). Falls back when a block would hit the text. */
+    var blkSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xmStairs block source', c.parent,
+      G.rect(-(b - g) / 2, -(b - g) / 2, b - g, b - g), { fill: sc.fg, alpha: 1 });
+    c.graph.byId[blkSrc].attrs.hidden = true;
+    C.sample(c.graph, blkSrc, c.cut.start, c.cut.end, function (f0) {
+      var ph = phaseOf(c, f0, true); if (!ph.ok) return { alpha: 0 };
+      var q = cl(ph.t / 0.34); if (q <= 0) return { alpha: 0 };
+      var dy = sy * (1 - E.outCubic(q)) * b * 3;
+      return { 'position.y': -dy, alpha: cl(q * 2) * 0.92 };
+    });
+    for (var ri = 0; ri < S; ri++) {
+      (function (row) {
+        var rowCnt = S - row;
+        var firstCx = cellX(0) + b / 2, lastCx = cellX(rowCnt - 1) + b / 2;
+        var rowDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xmStairs row ' + row, c.parent, blkSrc, 'linearDistribution', {
+          'generator.count': rowCnt, 'generator.size': (rowCnt - 1) * b, 'generator.direction': 0,
+          position: H.toScene(c, (firstCx + lastCx) / 2, cellY(row) + b / 2)
+        });
+        var rowCols = [];
+        for (var ci7 = 0; ci7 < rowCnt; ci7++) {
+          var diagCol = sx > 0 ? ci7 === rowCnt - 1 : ci7 === 0;
+          rowCols.push(diagCol ? acc(c) : sc.fg);
+        }
+        C.colorArray(c.graph, c.cut, c.cut.id + ' / xmStairs palette ' + row, c.parent, rowCols, rowDup, 'colors');
+        var k0 = row * S - row * (row - 1) / 2;
+        C.stagger(c.graph, c.cut, c.cut.id + ' / xmStairs drop delay ' + row, rowDup,
+          (k0 + (sx > 0 ? 0 : rowCnt - 1)) * 0.022 * c.comp.fps,
+          (k0 + (sx > 0 ? rowCnt - 1 : 0)) * 0.022 * c.comp.fps,
+          rowDup, 'shapeTimeOffset');
+        C.sample(c.graph, rowDup, c.cut.start, c.cut.end, function (f0) {
+          var ph = phaseOf(c, f0, true);
+          return { alpha: ph.ok ? ph.o : 0 };
+        });
+      })(ri);
+    }
+  } else {
   for (var i = 0; i < S; i++) {
     for (var j = 0; j < S - i; j++, idx++) {
       (function (ii, jj, k) {
@@ -416,6 +644,7 @@ reg('xmStairs', 'front', function (c) {
         });
       })(i, j, idx);
     }
+  }
   }
   var r = 9.5 * u, ball = C.shape(c.graph, c.cut, c.cut.id + ' / xmStairs dot', c.parent, G.ellipse(0, 0, r, r), { fill: sc.fg, alpha: 1 });
   C.sample(c.graph, ball, c.cut.start, c.cut.end, function (f0) {
@@ -625,6 +854,37 @@ reg('xmScatter', 'front', function (c) {
   C.sample(c.graph, axId, c.cut.start, c.cut.end, function (f0) {
     var q = phaseOf(c, f0, true); return { alpha: q.ok ? q.o * ein(q.t, 0.45, 0, E.outCubic) : 0 };
   });
+  if (useDup(c) && M >= 4) {
+    /* Scatter points as a linearDistribution along the trend line in a rotated
+       rig; pop-in order is Stagger(shapeTimeOffset). Per-point jitter off the
+       trend and irregular x spacing are dropped. */
+    var trX0 = x0 + 0.06 * pw, trY0 = y0 - fy(0.06) * phh;
+    var trX1 = x0 + 0.94 * pw, trY1 = y0 - fy(0.94) * phh;
+    var trLen = Math.hypot(trX1 - trX0, trY1 - trY0);
+    var trRig = c.graph.add('null', c.cut.id + ' / xmScatter rig', c.parent, c.cut.start, c.cut.end, {
+      position: H.toScene(c, (trX0 + trX1) / 2, (trY0 + trY1) / 2),
+      rotation: -Math.atan2(trY1 - trY0, trX1 - trX0) / DEG
+    });
+    var ptSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xmScatter point source', trRig,
+      G.ellipse(0, 0, 5.5 * u, 5.5 * u), { fill: sc.fg, alpha: 1 });
+    c.graph.byId[ptSrc].attrs.hidden = true;
+    C.sample(c.graph, ptSrc, c.cut.start, c.cut.end, function (f0) {
+      var q = phaseOf(c, f0, true); if (!q.ok) return { alpha: 0 };
+      var s0 = ein(q.t, 0.26, 0.3, E.outBack);
+      return { 'scale.x': Math.max(0.01, s0), 'scale.y': Math.max(0.01, s0), alpha: s0 > 0.01 ? 0.95 : 0 };
+    });
+    var ptDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xmScatter points', trRig, ptSrc, 'linearDistribution', {
+      'generator.count': M, 'generator.size': trLen * (M - 1) / M, 'generator.direction': 0
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / xmScatter pop delay', ptDup, 0, (M - 1) * 0.05 * c.comp.fps, ptDup, 'shapeTimeOffset');
+    var ptCols = [];
+    for (var ci8 = 0; ci8 < M; ci8++) ptCols.push(ci8 % 6 === 2 ? acc2(c) : sc.fg);
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / xmScatter palette', trRig, ptCols, ptDup, 'colors');
+    C.sample(c.graph, ptDup, c.cut.start, c.cut.end, function (f0) {
+      var q = phaseOf(c, f0, true);
+      return { alpha: q.ok ? q.o : 0 };
+    });
+  } else {
   for (var i = 0; i < M; i++) {
     (function (idx) {
       var xp = 0.06 + 0.88 * R.random(s, idx, 1), yp = cl(fy(xp) + R.rs(s, idx, 2) * 0.15, 0.04, 0.97);
@@ -635,6 +895,7 @@ reg('xmScatter', 'front', function (c) {
         return { 'scale.x': Math.max(0.01, s0), 'scale.y': Math.max(0.01, s0), alpha: s0 > 0.01 ? 0.95 : 0 };
       });
     })(i);
+  }
   }
   var trendId = H.line(c, 'xmScatter trend', [[x0 + 0.03 * pw, y0 - fy(0.03) * phh], [x0 + 0.97 * pw, y0 - fy(0.97) * phh]], acc(c), 3.2 * u, 1);
   C.sample(c.graph, trendId, c.cut.start, c.cut.end, function (f0) {
@@ -656,6 +917,36 @@ reg('xmBeatSteps', 'front', function (c) {
     ph.t = (frame - c.cut.origin - delayFrames) / c.comp.fps;
     ph.ok = ph.ok && ph.t > 0;
     return ph;
+  }
+  if (useDup(c)) {
+    /* Step boxes as one linearDistribution; the lit step stays a single accent
+       shape that hops along the row (past/future dimming is dropped). */
+    var boxSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xmBeatStep box source', c.parent,
+      G.rect(-s2 * 0.4, -s2 * 0.4, s2 * 0.8, s2 * 0.8), { stroke: sc.fg, width: Math.max(1, 2.2 * u), alpha: 1 });
+    c.graph.byId[boxSrc].attrs.hidden = true;
+    C.sample(c.graph, boxSrc, c.cut.start, c.cut.end, function (f0) {
+      var ph = stepPhase(f0); if (!ph.ok) return { alpha: 0 };
+      return { alpha: 0.7 * ein(ph.t, 0.3, 0, E.outBack) };
+    });
+    var boxDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xmBeatSteps duplicator', c.parent, boxSrc, 'linearDistribution', {
+      'generator.count': K, 'generator.size': (K - 1) * (s2 + g), 'generator.direction': 0,
+      position: H.toScene(c, cx, yc)
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / xmBeatStep entrance', boxDup, 0, (K - 1) * 0.03 * c.comp.fps, boxDup, 'shapeTimeOffset');
+    C.sample(c.graph, boxDup, c.cut.start, c.cut.end, function (f0) {
+      var ph = stepPhase(f0);
+      return { alpha: ph.ok ? ph.o : 0 };
+    });
+    var litId = C.shape(c.graph, c.cut, c.cut.id + ' / xmBeatStep lit', c.parent,
+      G.rect(-s2 / 2, -s2 / 2, s2, s2), { fill: acc(c), alpha: 1 });
+    C.sample(c.graph, litId, c.cut.start, c.cut.end, function (f0) {
+      var ph = stepPhase(f0); if (!ph.ok) return { alpha: 0 };
+      var cur = mod(Math.floor(ph.t / 0.5), K);
+      var pulse = Math.exp(-mod(ph.t, 0.5) * 7), sc0 = (1 + 0.4 * pulse) * ein(ph.t, 0.3, cur * 0.03, E.outBack) * ph.o;
+      var pt = H.toScene(c, cx - wid / 2 + cur * (s2 + g) + s2 / 2, yc);
+      return { 'position.x': pt[0], 'position.y': pt[1], 'scale.x': sc0, 'scale.y': sc0, alpha: ph.o };
+    });
+    return { steps: K };
   }
   for (var i = 0; i < K; i++) {
     (function (idx) {
@@ -946,6 +1237,35 @@ reg('xmWhirl', 'back', function (c) {
   var K = 11 + cl(H.p(P, 'n', 1) | 0, 1, 3) * 2, cx = P.corner ? W * (P.right ? 0.8 : 0.2) : W * 0.5, cy = P.corner ? Hh * (P.low ? 0.72 : 0.28) : Hh * 0.5;
   var dl = 8 * DEG, k2 = 1 / (Math.cos(dl) + Math.sin(dl)), hf = m * (P.corner ? 0.22 : 0.37) * (P.big ? 1.1 : 1) * Math.SQRT2;
   var dir = P.right ? 1 : -1, scP = H.toScene(c, cx, cy);
+  if (useDup(c) && K >= 4) {
+    /* Nested squares as one size-0 linearDistribution: Stagger(shapeScale) is
+       the geometric size falloff, Stagger(shapeRotation) the per-ring twist
+       (mean rate; the breathing term becomes duplicator rotation), and
+       Stagger(shapeTimeOffset) the sequential entrance. */
+    var sqPts = [];
+    for (var si = 0; si < 4; si++) { var sa = 45 * DEG + si * TAU / 4; sqPts.push([Math.cos(sa) * hf, -Math.sin(sa) * hf]); }
+    var sqSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xmWhirl source', c.parent,
+      sqPts.map(function (pt, idx) { return [idx ? 'L' : 'M', pt[0], pt[1]]; }).concat([['Z']]),
+      { stroke: col, width: Math.max(1, 2.4 * u), alpha: 1 });
+    c.graph.byId[sqSrc].attrs.hidden = true;
+    C.sample(c.graph, sqSrc, c.cut.start, c.cut.end, function (f0) {
+      var ph = phaseOf(c, f0, false); if (!ph.ok) return { alpha: 0 };
+      var e = ein(ph.t, 0.45, 0, E.outCubic); if (e <= 0) return { alpha: 0 };
+      var s = 0.85 + 0.15 * e;
+      return { 'scale.x': s, 'scale.y': s, alpha: 0.9 * e };
+    });
+    var sqDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xmWhirl duplicator', c.parent, sqSrc, 'linearDistribution', {
+      'generator.count': K, 'generator.size': 0, 'generator.direction': 0, position: scP
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / xmWhirl size falloff', sqDup, 1, Math.pow(k2, K - 1), sqDup, 'shapeScale');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / xmWhirl twist', sqDup, 0, -((K - 1) * 8 * dir), sqDup, 'shapeRotation');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / xmWhirl entrance', sqDup, 0, (K - 1) * 0.035 * c.comp.fps, sqDup, 'shapeTimeOffset');
+    C.sample(c.graph, sqDup, c.cut.start, c.cut.end, function (f0) {
+      var ph = phaseOf(c, f0, false);
+      return { rotation: -(ph.t * 3), alpha: ph.ok ? ph.o : 0 };
+    });
+    return { count: K };
+  }
   for (var k = 0; k < K; k++, hf *= k2) {
     (function (idx, rad) {
       var pts = []; for (var i = 0; i < 4; i++) { var a = 45 * DEG + i * TAU / 4; pts.push([Math.cos(a) * rad, -Math.sin(a) * rad]); }

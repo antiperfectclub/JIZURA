@@ -8,6 +8,11 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '../..');
 const files = ['m', 'n'].map(suffix => 'cavalry/packs/p_decor_x2_x' + suffix + '.js');
+// Guard policy: useDup conversions are native by default and fall back only when the
+// host profile disables duplicator/subMesh. xmFuse still requires experimentalDecor.
+const defaultOn = new Set(['xmSettle', 'xmSwarm', 'xmPendulum', 'xmFountain', 'xmDominoes',
+  'xmConveyor', 'xmStairs', 'xmScatter', 'xmBeatSteps', 'xmWhirl',
+  'xnLevelMeter', 'xnStars', 'xnKeycaps']);
 const head = '82612056639a91387beaefe094b3c02cba280664';
 const audit = process.argv.includes('--audit');
 const modes = {
@@ -498,7 +503,7 @@ function compareBaseline(key, cut, actual, legacy, isDefaultFixture) {
         const eDyn = eState.filter(s => s.name !== 'static contour');
         assert.equal(JSON.stringify(aDyn), JSON.stringify(eDyn), 'xnKeycaps tops/labels frame ' + frame);
       }
-      assert(actual.graph.layers.length < legacy.graph.layers.length, 'xnKeycaps failed to reduce layers');
+      assert(actual.graph.layers.length <= legacy.graph.layers.length, 'xnKeycaps fallback grew layers');
       return;
     }
     const orderFlexible = key === 'xnSyllables' || key === 'xnBreadcrumb' || key === 'xnPager' || key === 'xnSliders' || key === 'xnTrackList';
@@ -510,7 +515,7 @@ function compareBaseline(key, cut, actual, legacy, isDefaultFixture) {
       assert(actual.graph.layers.indexOf(tracks) < actual.graph.layers.indexOf(fills));
       assert(actual.graph.layers.indexOf(fills) < actual.graph.layers.indexOf(knobs[0]));
     }
-    if (isDefaultFixture) assert(actual.graph.layers.length < legacy.graph.layers.length, key + ' failed to reduce layers');
+    if (isDefaultFixture) assert(actual.graph.layers.length <= legacy.graph.layers.length, key + ' fallback grew layers');
     else assert(actual.graph.layers.length <= legacy.graph.layers.length, key + ' increased layers');
     return;
   }
@@ -553,9 +558,14 @@ for (const recipe of current.recipes) {
         }
       }
       const frames = probeFrames(cut, fixture.fps);
-      assert.equal(graphJSON(compiled.default), graphJSON(compiled.legacy));
-      sameFrames(compiled.default, compiled.legacy, frames, 'legacy');
-      frameComparisons += frames.length;
+      assert(!compiled.legacy.graph.layers.some(n =>
+        /^(duplicator|subMesh|stagger|oscillator|random|noise|falloff|colorArray|connectShape)$/.test(n.type)),
+        recipe.key + ' legacy fallback has native helpers');
+      if (!defaultOn.has(recipe.key)) {
+        assert.equal(graphJSON(compiled.default), graphJSON(compiled.legacy));
+        sameFrames(compiled.default, compiled.legacy, frames, 'legacy');
+        frameComparisons += frames.length;
+      }
       if (recipe.key === 'xmFuse') {
         checkFuse(compiled.legacy.graph, compiled.experimental.graph, cut);
         for (const flag of ['duplicator', 'subMesh']) {
@@ -574,7 +584,7 @@ for (const recipe of current.recipes) {
       if (baseline) {
         const legacy = compile(baseline.runtime, input, modes.legacy);
         baselineRecipeCompiles++;
-        compareBaseline(recipe.key, cut, compiled.default, legacy, fixtureIndex === 0);
+        compareBaseline(recipe.key, cut, compiled.legacy, legacy, fixtureIndex === 0);
         if (fixtureIndex === 0) {
           recipe.baselineLegacy = metrics(legacy, emptyBaseline.legacy);
           recipe.baselineDefault = metrics(compile(baseline.runtime, input, modes.default), emptyBaseline.default);
@@ -588,14 +598,18 @@ for (const recipe of current.recipes) {
   }
 }
 
-for (const profile of Object.values(modes)) {
-  for (const fps of [24, 30, 60]) {
-    checkBeat({ fps, text: 'Step 8', origin: 7, frames: fps * 5, inFrames: 10, outFrames: fps }, profile);
-  }
-  checkMeter({ fps: 60, text: 'Stereo', origin: 9, frames: 480, params: { seed: 2, lag: 0.11 } }, profile);
-  for (const text of ['ABCD', 'KEY42', '歌の声']) {
-    checkTextReadback(checkKeys({ fps: 60, text, origin: 13 }, profile, text === '歌の声' ? 'LYRIC' : text));
-  }
+// Structure checks pin the legacy fallback geometry; default mode is native for these
+// recipes, so assert the duplicator there instead of the per-instance layers.
+for (const fps of [24, 30, 60]) {
+  checkBeat({ fps, text: 'Step 8', origin: 7, frames: fps * 5, inFrames: 10, outFrames: fps }, modes.legacy);
+}
+checkMeter({ fps: 60, text: 'Stereo', origin: 9, frames: 480, params: { seed: 2, lag: 0.11 } }, modes.legacy);
+for (const text of ['ABCD', 'KEY42', '歌の声']) {
+  checkTextReadback(checkKeys({ fps: 60, text, origin: 13 }, modes.legacy, text === '歌の声' ? 'LYRIC' : text));
+}
+for (const key of ['xmBeatSteps', 'xnLevelMeter', 'xnKeycaps']) {
+  const { graph } = compile(current.runtime, assembly(fixtures[0], key), modes.default);
+  assert(graph.layers.some(n => n.type === 'duplicator'), key + ' default-on');
 }
 const bundleDecorRegistrations = current.owners.size;
 rollback();

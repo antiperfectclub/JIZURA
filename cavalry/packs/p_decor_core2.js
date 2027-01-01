@@ -9,6 +9,12 @@ function useNativeDecor(c) {
   return !(hp && (hp.duplicator === false || hp.subMesh === false));
 }
 
+/* gridDuplicator's inner row Duplicator is itself a duplicator input: hide it so
+   the row is not rendered twice (same rule as a hidden source shape). */
+function hideGridInner(c, name) {
+  c.graph.layers.forEach(function (n) { if (n.name === name + ' / rows') n.attrs.hidden = true; });
+}
+
 function reg(key, layerType, build) {
   N.register('decor', key, {
     source: 'src/11p_decorB.js DEF.' + key,
@@ -131,6 +137,34 @@ reg('seigaiha', 'back', function (c) {
   var r = cl(Math.min(W, Hh) * 0.05, 34 * u, 60 * u), sx = P.right ? 1 : -1, sy = P.low ? 1 : -1;
   var pw = W * R.rr(0.42, 0.62, seed, 1), ph = Hh * R.rr(0.45, 0.65, seed, 2);
   var y0 = sy > 0 ? Hh - ph : 0, x0 = sx > 0 ? W - pw : 0, rows = Math.min(12, Math.ceil(ph / (r / 2)) + 1), cols = Math.min(14, Math.ceil(pw / (2 * r)) + 1);
+  if (useNativeDecor(c)) {
+    /* One 4-arc scale source + two interleaved grid Duplicators (even/odd rows
+       offset by r) replace the rows*cols*4 packed arc path. */
+    var colN = P.accent ? acc(c) : sc.sub, alN = (P.accent ? 0.45 : 0.4) * (dark(c) ? 1 : 0.8);
+    var rigN = c.graph.add('null', c.cut.id + ' / Seigaiha rig', c.parent, c.cut.start, c.cut.end, {});
+    var srcCmds = [];
+    for (var kk = 0; kk < 4; kk++) {
+      H.arcPts(0, 0, r * (1 - kk / 4), 195, 345, 10).forEach(function (pt, jx) {
+        srcCmds.push([jx ? 'L' : 'M', pt[0], -pt[1]]);
+      });
+    }
+    var srcN = C.shape(c.graph, c.cut, c.cut.id + ' / Seigaiha scale source', rigN, srcCmds,
+      { stroke: colN, width: Math.max(1, 1.3 * u), alpha: 1 });
+    c.graph.byId[srcN].attrs.hidden = true;
+    var evenRows = Math.ceil(rows / 2), oddRows = Math.floor(rows / 2);
+    var dupE = C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / Seigaiha even rows', rigN, srcN,
+      cols, evenRows, 2 * r, r, { position: H.toScene(c, x0 + (cols - 1) * r, y0 + (evenRows - 1) * r / 2) });
+    hideGridInner(c, c.cut.id + ' / Seigaiha even rows');
+    if (oddRows > 0) {
+      C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / Seigaiha odd rows', rigN, srcN,
+        cols, oddRows, 2 * r, r, { position: H.toScene(c, x0 + r + (cols - 1) * r, y0 + r / 2 + (oddRows - 1) * r / 2) });
+      hideGridInner(c, c.cut.id + ' / Seigaiha odd rows');
+    }
+    C.sample(c.graph, rigN, c.cut.start, c.cut.end, function (f) {
+      var env = R.env(c, f); return { 'position.x': ((env.ltb * 7 * u) % (2 * r)) * -sx, alpha: alN * E.outCubic(cl(env.lt / 0.8)) * outE(env) };
+    });
+    return { layer: dupE };
+  }
   var polys = [];
   for (var j = 0; j < rows; j++) for (var i = 0; i < cols; i++) {
     var x = x0 + i * 2 * r + (j % 2) * r, y = y0 + j * r / 2;
@@ -185,6 +219,27 @@ reg('hanabi', 'front', function (c) {
       var Rr = cl(Math.min(regR.w * 0.5, regR.h) * 0.5, 44 * u, 190 * u) * (0.75 + 0.3 * R.random(seed, idx, 3));
       var x = regR.x + Rr * 0.9 + Math.max(0, regR.w - Rr * 1.8) * R.random(seed, idx, 1);
       var y = regR.y + Rr * 0.8 + Math.max(0, regR.h - Rr * 1.7) * R.random(seed, idx, 2);
+      if (useNativeDecor(c)) {
+        /* One ray + linearDistribution (size 0) + rotation Stagger + Random
+           shapeScale replaces the 24-segment packed burst path. */
+        var raySrc = C.shape(c.graph, c.cut, c.cut.id + ' / Hanabi ray source ' + idx, c.parent,
+          [['M', Rr * 0.25, 0], ['L', Rr, 0]], { stroke: cols[idx % 3], width: 1.5 * u, alpha: 1 });
+        c.graph.byId[raySrc].attrs.hidden = true;
+        var dupB = C.duplicator(c.graph, c.cut, c.cut.id + ' / Hanabi ' + idx, c.parent, raySrc, 'linearDistribution', {
+          'generator.count': 24, 'generator.size': 0, 'generator.direction': 0, position: H.toScene(c, x, y)
+        });
+        C.stagger(c.graph, c.cut, c.cut.id + ' / Hanabi angles ' + idx, dupB, 0, -(360 - 360 / 24), dupB, 'shapeRotation');
+        C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Hanabi ray lengths ' + idx, c.parent, 0.65, 1, seed + idx, dupB, 'shapeScale');
+        C.sample(c.graph, dupB, c.cut.start, c.cut.end, function (f) {
+          var env = R.env(c, f), T = 2.2, all = env.ltb - 0.02 - idx * 0.6;
+          if (all < 0) return { alpha: 0 };
+          var tau = (all % T) / 1.4;
+          if (tau > 1) return { alpha: 0 };
+          var e = E.outCubic(tau), fade = 1 - cl((tau - 0.4) / 0.6);
+          return { 'scale.x': Math.max(0.05, e), 'scale.y': Math.max(0.05, e), 'position.y': H.toScene(c, x, y + tau * tau * Rr * 0.22)[1], alpha: fade * outE(env) };
+        });
+        return;
+      }
       var cmds = [];
       for (var i = 0; i < 24; i++) {
         var th = i / 24 * TAU, sp = 0.65 + 0.35 * R.random(seed, idx, i, 4);
@@ -287,9 +342,21 @@ reg('sensu', 'front', function (c) {
   var rig = c.graph.add('null', c.cut.id + ' / Sensu rig', c.parent, c.cut.start, c.cut.end, { position: H.toScene(c, px, py) });
   var leafPts = outer.concat(inner.slice().reverse()).map(function (pt, idx) { return [idx ? 'L' : 'M', pt[0], -pt[1]]; }).concat([['Z']]);
   C.shape(c.graph, c.cut, c.cut.id + ' / Sensu leaf', rig, leafPts, { fill: acc(c), alpha: 0.15 * a0 });
+  if (useNativeDecor(c)) {
+    /* One rib + linearDistribution (size 0) + rotation Stagger across the
+       140-degree fan replaces the 15-segment packed rib path. */
+    var ribSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Sensu rib source', rig,
+      [['M', Rr * 0.06, 0], ['L', Rr, 0]], { stroke: sc.fg, width: Math.max(1, 1.2 * u), alpha: 1 });
+    c.graph.byId[ribSrc].attrs.hidden = true;
+    var ribDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Sensu ribs', rig, ribSrc, 'linearDistribution', {
+      'generator.count': Nn + 1, 'generator.size': 0, 'generator.direction': 0, alpha: 0.85 * a0
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Sensu rib angles', ribDup, 160 - tilt, 20 - tilt, ribDup, 'shapeRotation');
+  } else {
   var rCmds = [];
   ribs.forEach(function (rb) { rCmds.push(['M', rb[0], -rb[1]], ['L', rb[2], -rb[3]]); });
   C.shape(c.graph, c.cut, c.cut.id + ' / Sensu ribs', rig, rCmds, { stroke: sc.fg, width: Math.max(1, 1.2 * u), alpha: 0.85 * a0 });
+  }
   C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
     var env = R.env(c, f), open = Math.max(0.08, E.outBack(cl((env.lt - 0.05) / 0.65), 1.1) * (1 - 0.85 * E.inCubic(env.pOut)));
     return { 'scale.x': open, 'scale.y': 0.7 + 0.3 * open };
@@ -382,7 +449,29 @@ reg('namiGashira', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c), m = H.decMG(c), bb = H.decBB(c);
   var room = Hh - m * 0.6 - (bb.y1 + 26 * u); if (room < 34 * u) return { skip: true };
   var h = Math.min(Math.min(W, Hh) * 0.085, room * 0.72), w = h * 2.3, yb = Hh - m * 0.6;
-  var n = Math.ceil(W / w) + 2, crests = [];
+  var n = Math.ceil(W / w) + 2;
+  if (useNativeDecor(c)) {
+    /* One crest + linearDistribution row replaces the packed crest path;
+       per-crest height variation is averaged to h. */
+    var countN = n + 1, cxN = (n - 3) * w / 2;
+    var crestCmds = bez([-w / 2, 0], [-w * 0.18, 0], [-w * 0.28, -h], [0, -h], 10)
+      .concat(H.arcPts(0, -h * 0.6, h * 0.4, -90, 140, 10))
+      .map(function (pt, ix) { return [ix ? 'L' : 'M', pt[0], -pt[1]]; });
+    var crestSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Nami crest source', c.parent, crestCmds,
+      { stroke: sc.fg, width: Math.max(1, 1.5 * u), alpha: 1 });
+    c.graph.byId[crestSrc].attrs.hidden = true;
+    var baseN = H.toScene(c, cxN, yb);
+    var dupN = C.duplicator(c.graph, c.cut, c.cut.id + ' / Nami crests', c.parent, crestSrc, 'linearDistribution', {
+      'generator.count': countN, 'generator.size': (countN - 1) * w, 'generator.direction': 0, position: baseN
+    });
+    var dirN = P.right ? 1 : -1;
+    C.sample(c.graph, dupN, c.cut.start, c.cut.end, function (f) {
+      var env = R.env(c, f), e = E.outCubic(cl(env.lt / 0.6));
+      return { 'position.x': baseN[0] + ((env.ltb * 16 * u * dirN) % w), 'position.y': baseN[1] - ((1 - e) * h * 1.2 + E.inCubic(env.pOut) * h * 0.8), alpha: 0.9 * outE(env) };
+    });
+    return { waves: dupN };
+  }
+  var crests = [];
   for (var i = -1; i < n; i++) {
     var x = i * w - w * 0.5, hh = h * (0.82 + 0.18 * Math.sin(i * 1.7));
     crests.push(bez([x - w / 2, yb], [x - w * 0.18, yb], [x - w * 0.28, yb - hh], [x, yb - hh], 10).concat(H.arcPts(x, yb - hh * 0.6, hh * 0.4, -90, 140, 10)));
@@ -431,11 +520,36 @@ reg('hexGrid', 'front', function (c) {
     polys.push(hx);
     if (R.random(seed, i, j, 4) < 0.28) lits.push(hx.map(function (pt) { return [mix(cx, pt[0], 0.62), mix(cy, pt[1], 0.62)]; }));
   }
-  var oid = C.shape(c.graph, c.cut, c.cut.id + ' / HexGrid outl', c.parent, H.polyCmds(c, polys, true), { stroke: sc.sub, width: Math.max(1, u), alpha: 0.6 * a0 });
-  var lid = lits.length ? C.shape(c.graph, c.cut, c.cut.id + ' / HexGrid lit', c.parent, H.polyCmds(c, lits, true), { fill: acc(c), alpha: 0.85 * a0 }) : null;
+  var oid, lid;
+  if (useNativeDecor(c)) {
+    /* One hexagon + two interleaved grid Duplicators (odd columns offset by
+       dy/2) replace the packed outline path; lit cells stay a packed path. */
+    var rigH = c.graph.add('null', c.cut.id + ' / HexGrid rig', c.parent, c.cut.start, c.cut.end, {});
+    var hexCmds = [];
+    for (var kh = 0; kh < 6; kh++) hexCmds.push([kh ? 'L' : 'M', Math.cos(kh * 60 * DEG) * rc * 0.88, -Math.sin(kh * 60 * DEG) * rc * 0.88]);
+    hexCmds.push(['Z']);
+    var hexSrc = C.shape(c.graph, c.cut, c.cut.id + ' / HexGrid source', rigH, hexCmds,
+      { stroke: sc.sub, width: Math.max(1, u), alpha: 1 });
+    c.graph.byId[hexSrc].attrs.hidden = true;
+    var evenCols = Math.ceil(cols / 2), oddCols = Math.floor(cols / 2);
+    oid = C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / HexGrid even cols', rigH, hexSrc,
+      evenCols, rows, dx * 2, dy, { position: H.toScene(c, x0 + (evenCols - 1) * dx, y0 + (rows - 1) * dy / 2) });
+    hideGridInner(c, c.cut.id + ' / HexGrid even cols');
+    if (oddCols > 0) {
+      C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / HexGrid odd cols', rigH, hexSrc,
+        oddCols, rows, dx * 2, dy, { position: H.toScene(c, x0 + dx + (oddCols - 1) * dx, y0 + dy / 2 + (rows - 1) * dy / 2) });
+      hideGridInner(c, c.cut.id + ' / HexGrid odd cols');
+    }
+    C.sample(c.graph, rigH, c.cut.start, c.cut.end, function (f) { return { alpha: 0.6 * a0 * inE(R.env(c, f), 0.4, 0.1) * outE(R.env(c, f)) }; });
+    lid = lits.length ? C.shape(c.graph, c.cut, c.cut.id + ' / HexGrid lit', c.parent, H.polyCmds(c, lits, true), { fill: acc(c), alpha: 0.85 * a0 }) : null;
+    if (lid) C.sample(c.graph, lid, c.cut.start, c.cut.end, function (f) { return { alpha: 0.85 * a0 * inE(R.env(c, f), 0.4, 0.1) * outE(R.env(c, f)) }; });
+  } else {
+  oid = C.shape(c.graph, c.cut, c.cut.id + ' / HexGrid outl', c.parent, H.polyCmds(c, polys, true), { stroke: sc.sub, width: Math.max(1, u), alpha: 0.6 * a0 });
+  lid = lits.length ? C.shape(c.graph, c.cut, c.cut.id + ' / HexGrid lit', c.parent, H.polyCmds(c, lits, true), { fill: acc(c), alpha: 0.85 * a0 }) : null;
   [oid, lid].forEach(function (id, idx) {
     if (id) C.sample(c.graph, id, c.cut.start, c.cut.end, function (f) { return { alpha: (idx ? 0.85 : 0.6) * a0 * inE(R.env(c, f), 0.4, 0.1) * outE(R.env(c, f)) }; });
   });
+  }
   H.addText(c, 'Hex sector', 'SECTOR ' + pad2(((c.cut.line != null ? c.cut.line : 0) | 0) + 1), sp.x, sp.y + fs * 0.5, fs, { role: 'mono', align: 'left', color: sc.sub }, function (env) {
     return { alpha: a0 * inE(env, 0.3, 0.35) * outE(env) };
   });
@@ -454,15 +568,38 @@ reg('spectrumRing', 'front', function (c) {
     (v > 0.78 ? hot : bars).push([sp.cx + cc * (R0 + 3 * u), sp.cy + ss * (R0 + 3 * u), sp.cx + cc * r1, sp.cy + ss * r1]);
   }
   var rig = c.graph.add('null', c.cut.id + ' / SpecRing rig', c.parent, c.cut.start, c.cut.end, { position: H.toScene(c, sp.cx, sp.cy) });
+  var bid, hid = null;
+  if (useNativeDecor(c)) {
+    /* One bar + linearDistribution (size 0) + rotation Stagger + Random
+       shapeScale + Color Array (hot bars keep their index) replace the two
+       packed bar paths. */
+    var barSrc = C.shape(c.graph, c.cut, c.cut.id + ' / SpecRing bar source', rig,
+      [['M', R0 + 3 * u, 0], ['L', R0 + 3 * u + Lm * 0.5, 0]], { stroke: sc.fg, width: 2 * u, alpha: 1 });
+    c.graph.byId[barSrc].attrs.hidden = true;
+    bid = C.duplicator(c.graph, c.cut, c.cut.id + ' / SpecRing bars', rig, barSrc, 'linearDistribution', {
+      'generator.count': Nn, 'generator.size': 0, 'generator.direction': 0
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / SpecRing angles', bid, 0, -(360 - 360 / Nn), bid, 'shapeRotation');
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / SpecRing levels', rig, 0.6, 1.15, seed, bid, 'shapeScale');
+    var barCols = [];
+    for (var ic = 0; ic < Nn; ic++) {
+      var kc = ic < Nn / 2 ? ic : Nn - 1 - ic;
+      var vc = cl((0.55 + 0.45 * R.noise(kc * 0.5, seed)) * (1 - kc / (Nn / 2) * 0.55));
+      barCols.push(vc > 0.78 ? acc(c) : sc.fg);
+    }
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / SpecRing palette', rig, barCols, bid, 'colors');
+    C.sample(c.graph, bid, c.cut.start, c.cut.end, function (f) { return { alpha: 0.9 * a0 * outE(R.env(c, f)) }; });
+  } else {
   function localSegs(list) { return H.segCmds(c, list).map(function (cmd) { var p0 = H.toScene(c, sp.cx, sp.cy); return [cmd[0], cmd[1] - p0[0], cmd[2] - p0[1]]; }); }
-  var bid = C.shape(c.graph, c.cut, c.cut.id + ' / SpecRing bars', rig, localSegs(bars), { stroke: sc.fg, width: 2 * u, alpha: 0.85 * a0 });
-  var hid = hot.length ? C.shape(c.graph, c.cut, c.cut.id + ' / SpecRing hot', rig, localSegs(hot), { stroke: acc(c), width: 2 * u, alpha: a0 }) : null;
+  bid = C.shape(c.graph, c.cut, c.cut.id + ' / SpecRing bars', rig, localSegs(bars), { stroke: sc.fg, width: 2 * u, alpha: 0.85 * a0 });
+  hid = hot.length ? C.shape(c.graph, c.cut, c.cut.id + ' / SpecRing hot', rig, localSegs(hot), { stroke: acc(c), width: 2 * u, alpha: a0 }) : null;
+  }
   H.circle(c, 'SpecRing inner', sp.cx, sp.cy, R0, R0, { stroke: sc.sub, width: Math.max(1, u), alpha: 0.7 * a0 });
   C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
     var env = R.env(c, f), s = 0.85 + 0.25 * Math.sin(env.ltb * 7);
     return { rotation: -(env.ltb * 6), 'scale.x': s, 'scale.y': s };
   });
-  [bid, hid].forEach(function (id, ix) { if (id) C.sample(c.graph, id, c.cut.start, c.cut.end, function (f) { return { alpha: (ix ? 1 : 0.85) * a0 * outE(R.env(c, f)) }; }); });
+  if (hid || !useNativeDecor(c)) [bid, hid].forEach(function (id, ix) { if (id) C.sample(c.graph, id, c.cut.start, c.cut.end, function (f) { return { alpha: (ix ? 1 : 0.85) * a0 * outE(R.env(c, f)) }; }); });
   var fs = R0 * 0.42;
   H.addText(c, 'SpecRing num', pad2(((c.cut.line != null ? c.cut.line : 0) | 0) + 1), sp.cx, sp.cy - fs * 0.1, fs, { role: 'mono', align: 'center', color: sc.fg });
   H.addText(c, 'SpecRing Hz', 'Hz', sp.cx, sp.cy + fs * 0.75, fs * 0.42, { role: 'mono', align: 'center', color: sc.sub });
@@ -498,6 +635,18 @@ reg('spinner', 'front', function (c) {
   var cx = left ? sp.x + Rr : sp.x + w - Rr, cy = sp.cy, lw = Math.max(1.4, 2.2 * u);
   var rig = c.graph.add('null', c.cut.id + ' / Spinner rig', c.parent, c.cut.start, c.cut.end, { position: H.toScene(c, cx, cy) });
   C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) { return { rotation: -(R.env(c, f).ltb * 280) }; });
+  if (useNativeDecor(c)) {
+    /* One blade + linearDistribution (size 0) + rotation Stagger replaces
+       the 12-segment packed blade path; the rig still spins. */
+    var bladeSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Spinner blade source', rig,
+      [['M', Rr * 0.5, 0], ['L', Rr, 0]], { stroke: sc.fg, width: lw, alpha: 1 });
+    c.graph.byId[bladeSrc].attrs.hidden = true;
+    var sid = C.duplicator(c.graph, c.cut, c.cut.id + ' / Spinner blades', rig, bladeSrc, 'linearDistribution', {
+      'generator.count': 12, 'generator.size': 0, 'generator.direction': 0
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Spinner angles', sid, 0, -(360 - 360 / 12), sid, 'shapeRotation');
+    C.sample(c.graph, sid, c.cut.start, c.cut.end, function (f) { return { alpha: a0 * outE(R.env(c, f)) }; });
+  } else {
   var cmds = [];
   for (var i = 0; i < 12; i++) {
     var an = i * 30 * DEG;
@@ -505,6 +654,7 @@ reg('spinner', 'front', function (c) {
   }
   var sid = C.shape(c.graph, c.cut, c.cut.id + ' / Spinner blades', rig, cmds, { stroke: sc.fg, width: lw, alpha: a0 });
   C.sample(c.graph, sid, c.cut.start, c.cut.end, function (f) { return { alpha: a0 * outE(R.env(c, f)) }; });
+  }
   var lx = left ? cx + Rr + 12 * u : cx - Rr - 12 * u;
   H.stepText(c, 'Spinner label', lx, cy - fs * 0.35, fs, {
     role: 'mono', align: left ? 'left' : 'right', color: sc.fg,
@@ -526,10 +676,26 @@ reg('headingTape', 'front', function (c) {
   var fs = FS(c) * 0.85, gap = 22 * u, ht = fs * 1.4 + 34 * u, above = !P.low;
   var yT = above ? Math.max(m * 0.6, bb.y0 - gap - ht) : bb.y1 + gap;
   var Wt = Math.min(W * 0.56, 620 * u, W - 2 * m), cx = cl(bb.cx, m + Wt / 2, W - m - Wt / 2), base = yT + fs * 1.4 + 14 * u;
+  if (useNativeDecor(c)) {
+    /* One tick + three interleaved linearDistribution series (major ticks
+       scaled 2x in y by a constant Stagger) replace the 21-tick packed path. */
+    var tickSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Heading tick source', c.parent,
+      [['M', 0, 0], ['L', 0, 6 * u]], { stroke: sc.fg, width: Math.max(1, u), alpha: 1 });
+    c.graph.byId[tickSrc].attrs.hidden = true;
+    [[-1, 1], [0, 2], [1, 1]].forEach(function (ser, si) {
+      var tickDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Heading ticks ' + si, c.parent, tickSrc, 'linearDistribution', {
+        'generator.count': 7, 'generator.size': 18 * (Wt / 20), 'generator.direction': 0,
+        position: H.toScene(c, cx + ser[0] * (Wt / 20), base), alpha: 0.8
+      });
+      if (ser[1] !== 1) C.stagger(c.graph, c.cut, c.cut.id + ' / Heading major ticks', tickDup, ser[1], ser[1], tickDup, 'shapeScale.y');
+    });
+    H.line(c, 'Heading base', [[cx - Wt / 2, base], [cx + Wt / 2, base]], sc.fg, Math.max(1, u), 0.8);
+  } else {
   var segs = [];
   for (var i = -10; i <= 10; i++) { var x = cx + i * (Wt / 20); segs.push([x, base, x, base - (i % 3 === 0 ? 12 : 6) * u]); }
   segs.push([cx - Wt / 2, base, cx + Wt / 2, base]);
   C.shape(c.graph, c.cut, c.cut.id + ' / Heading ticks', c.parent, H.segCmds(c, segs), { stroke: sc.fg, width: Math.max(1, u), alpha: 0.8 });
+  }
   var py = base + 3 * u, pw = 6 * u;
   H.poly(c, 'Heading ptr', [[cx, py], [cx - pw, py + pw * 1.3], [cx + pw, py + pw * 1.3]], true, { fill: acc(c), alpha: 1 });
   var r0 = H.p(P, 'r', 0.25) * 360;
@@ -636,6 +802,37 @@ reg('swatches', 'front', function (c) {
   var sp = spot(c, bb, cols.length * (sq + g) + sq * 1.4, sq * 1.7 + fs * 3.4, P, 24 * u), a0 = sp.ok ? 1 : 0.35;
   var x0 = sp.x, y0 = sp.y + fs * 1.6;
   H.addText(c, 'Swatch hdr', 'COLOR BAR  ' + pad2(cols.length), x0, sp.y + fs * 0.6, fs, { role: 'mono', align: 'left', color: sc.sub });
+  if (useNativeDecor(c) && cols.length >= 4) {
+    /* One square + two linearDistribution rows (main + tint scaled 0.7 in y)
+       with Color Arrays and a shapeTimeOffset Stagger replace the per-swatch
+       rect loop; text tags stay per-column. */
+    var nS = cols.length, cxS = x0 + (nS - 1) * (sq + g) + sq / 2;
+    var sqSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Swatch source', c.parent,
+      G.rect(-sq / 2, -sq / 2, sq, sq), { fill: cols[0][0], alpha: 1 });
+    c.graph.byId[sqSrc].attrs.hidden = true;
+    C.sample(c.graph, sqSrc, c.cut.start, c.cut.end, function (f) { return { alpha: inE(R.env(c, f), 0.35, 0) }; });
+    var rowDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Swatch row', c.parent, sqSrc, 'linearDistribution', {
+      'generator.count': nS, 'generator.size': (nS - 1) * (sq + g), 'generator.direction': 0,
+      position: H.toScene(c, cxS, y0 + sq / 2)
+    });
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Swatch palette', c.parent,
+      cols.map(function (pair) { return pair[0]; }), rowDup, 'colors');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Swatch reveal', rowDup, 0, 0.06 * (nS - 1) * c.comp.fps, rowDup, 'shapeTimeOffset');
+    var tintDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Swatch tint row', c.parent, sqSrc, 'linearDistribution', {
+      'generator.count': nS, 'generator.size': (nS - 1) * (sq + g), 'generator.direction': 0,
+      position: H.toScene(c, cxS, y0 + sq + g + sq * 0.35)
+    });
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Swatch tint palette', c.parent,
+      cols.map(function (pair) { return H.mixHex(sc.bg, pair[0], 0.5); }), tintDup, 'colors');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Swatch tint reveal', tintDup, 0, 0.06 * (nS - 1) * c.comp.fps, tintDup, 'shapeTimeOffset');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Swatch tint height', tintDup, 0.7, 0.7, tintDup, 'shapeScale.y');
+    [rowDup, tintDup].forEach(function (id) {
+      C.sample(c.graph, id, c.cut.start, c.cut.end, function (f) { return { alpha: a0 * outE(R.env(c, f)) }; });
+    });
+    cols.forEach(function (pair, i) {
+      H.addText(c, 'Swatch tag ' + pair[1], pair[1], x0 + i * (sq + g) + sq / 2, y0 + sq * 1.7 + g + fs * 0.9, fs, { role: 'mono', align: 'center', color: sc.sub });
+    });
+  } else {
   cols.forEach(function (pair, i) {
     var x = x0 + i * (sq + g);
     var r1 = H.rect(c, 'Swatch ' + pair[1], x, y0, sq, sq, { fill: pair[0], alpha: a0 });
@@ -643,6 +840,7 @@ reg('swatches', 'front', function (c) {
     H.addText(c, 'Swatch tag ' + pair[1], pair[1], x + sq / 2, y0 + sq * 1.7 + g + fs * 0.9, fs, { role: 'mono', align: 'center', color: sc.sub });
     [r1, r2].forEach(function (id) { if (id) C.sample(c.graph, id, c.cut.start, c.cut.end, function (f) { return { alpha: a0 * E.outExpo(cl((R.env(c, f).lt - i * 0.06) / 0.35)) * outE(R.env(c, f)) }; }); });
   });
+  }
   return { count: cols.length };
 });
 
@@ -652,11 +850,24 @@ reg('ruledLines', 'back', function (c) {
   var s = cl(Math.min(W, Hh) * 0.078, 44 * u, 96 * u), al = dark(c) ? 0.36 : 0.42, lw = Math.max(1, 1.2 * u);
   var y0 = s * 1.6, rows = Math.min(28, Math.floor((Hh - y0) / s)), list = [];
   for (var i = 0; i <= rows; i++) list.push([0, y0 + i * s, W, y0 + i * s]);
-  var gid = C.shape(c.graph, c.cut, c.cut.id + ' / Ruled lines', c.parent, H.segCmds(c, list), { stroke: sc.sub, width: lw, alpha: al });
   var mx = P.right ? W * 0.91 : W * 0.09, mid = H.line(c, 'Ruled margin', [[mx, 0], [mx, Hh]], acc(c), lw, 0.55);
+  if (useNativeDecor(c)) {
+    /* One rule + vertical linearDistribution replaces the packed rule path. */
+    var ruleSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Ruled line source', c.parent,
+      [['M', -W / 2, 0], ['L', W / 2, 0]], { stroke: sc.sub, width: lw, alpha: 1 });
+    c.graph.byId[ruleSrc].attrs.hidden = true;
+    var gid = C.duplicator(c.graph, c.cut, c.cut.id + ' / Ruled lines', c.parent, ruleSrc, 'linearDistribution', {
+      'generator.count': rows + 1, 'generator.size': rows * s, 'generator.direction': 1,
+      position: H.toScene(c, W / 2, y0 + rows * s / 2)
+    });
+    C.sample(c.graph, gid, c.cut.start, c.cut.end, function (f) { return { alpha: al * E.inOutCubic(cl(R.env(c, f).lt / 0.6)) * outE(R.env(c, f)) }; });
+    C.sample(c.graph, mid, c.cut.start, c.cut.end, function (f) { return { alpha: 0.55 * E.inOutCubic(cl(R.env(c, f).lt / 0.6)) * outE(R.env(c, f)) }; });
+  } else {
+  var gid = C.shape(c.graph, c.cut, c.cut.id + ' / Ruled lines', c.parent, H.segCmds(c, list), { stroke: sc.sub, width: lw, alpha: al });
   [gid, mid].forEach(function (id, ix) {
     C.sample(c.graph, id, c.cut.start, c.cut.end, function (f) { return { alpha: (ix ? 0.55 : al) * E.inOutCubic(cl(R.env(c, f).lt / 0.6)) * outE(R.env(c, f)) }; });
   });
+  }
   return { rows: rows };
 });
 
@@ -804,6 +1015,26 @@ reg('starField', 'back', function (c) {
   var col = dark(c) ? sc.fg : sc.sub, dkMul = dark(c) ? 1 : 0.7, seed = H.p(P, 'seed', c.cut.seed || 79);
   for (var lvl = 0; lvl < 3; lvl++) {
     (function (li) {
+      if (useNativeDecor(c)) {
+        /* One star + randomDistribution + Oscillator twinkle per depth tier
+           replaces the 32-dot packed path (positions are a random field,
+           not the seeded legacy coordinates). */
+        var alN = [0.45, 0.65, 0.9][li] * dkMul, rN = [1.2, 1.9, 2.8][li] * u;
+        var rigS = c.graph.add('null', c.cut.id + ' / Stars rig ' + li, c.parent, c.cut.start, c.cut.end, {});
+        var starSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Star source ' + li, rigS,
+          G.ellipse(0, 0, rN, rN), { fill: col, alpha: 1 });
+        c.graph.byId[starSrc].attrs.hidden = true;
+        var dupS = C.duplicator(c.graph, c.cut, c.cut.id + ' / Stars ' + li, rigS, starSrc, 'randomDistribution', {
+          'generator.count': 32, 'generator.size': [W, Hh], 'generator.randomSeed': seed + li * 101
+        });
+        C.oscillator(c.graph, c.cut, c.cut.id + ' / Star twinkle ' + li, rigS,
+          { frequency: (2 + li) / TAU, amplitude: 0.35, offset: 0.65 }, dupS, 'shapeOpacity');
+        C.sample(c.graph, rigS, c.cut.start, c.cut.end, function (f) {
+          var env = R.env(c, f);
+          return { alpha: alN * cl(env.lt / 0.4) * outE(env) };
+        });
+        return;
+      }
       var dots = [];
       for (var i = 0; i < 32; i++) {
         dots.push([R.random(seed, li, i, 2) * W, R.random(seed, li, i, 3) * Hh, [1.2, 1.9, 2.8][li] * u]);
@@ -836,7 +1067,19 @@ reg('moonPhases', 'front', function (c) {
       lits.push(pts);
     }
   }
+  if (useNativeDecor(c)) {
+    /* One ring + linearDistribution row replaces the packed outline path;
+       the per-phase lit shapes stay packed (each phase differs). */
+    var ringSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Moon ring source', c.parent,
+      G.ellipse(0, 0, r, r), { stroke: sc.sub, width: Math.max(1, u), alpha: 1 });
+    c.graph.byId[ringSrc].attrs.hidden = true;
+    C.duplicator(c.graph, c.cut, c.cut.id + ' / Moon outlines', c.parent, ringSrc, 'linearDistribution', {
+      'generator.count': n, 'generator.size': (n - 1) * dx, 'generator.direction': 0,
+      position: H.toScene(c, sp.x + r + (n - 1) * dx / 2, cy), alpha: 0.8 * a0
+    });
+  } else {
   C.shape(c.graph, c.cut, c.cut.id + ' / Moon outlines', c.parent, H.ringCmds(c, rings, 20), { stroke: sc.sub, width: Math.max(1, u), alpha: 0.8 * a0 });
+  }
   C.shape(c.graph, c.cut, c.cut.id + ' / Moon phases', c.parent, H.polyCmds(c, lits, true), { fill: sc.fg, alpha: 0.92 * a0 });
   var target = R.hash(c.cut.seed || 7, 3) % n, hx = sp.x + r + target * dx;
   H.circle(c, 'Moon highlight', hx, cy, r * 1.45, r * 1.45, { stroke: acc(c), width: Math.max(1.2, 1.6 * u), alpha: a0 });
@@ -855,6 +1098,25 @@ reg('sunRays', 'back', function (c) {
     polys.push([[0, 0], [Math.cos(a0) * Rr, -Math.sin(a0) * Rr], [Math.cos(a1) * Rr, -Math.sin(a1) * Rr]]);
   }
   var al = (P.accent ? 0.1 : (dark(c) ? 0.45 : 0.6));
+  if (useNativeDecor(c)) {
+    /* One wedge + linearDistribution (size 0) + rotation Stagger spanning a
+       full turn replaces the packed wedge path. */
+    var a1N = TAU / Nn * 0.5;
+    var wedgeSrc = C.shape(c.graph, c.cut, c.cut.id + ' / SunRay source', c.parent,
+      [['M', 0, 0], ['L', Rr, 0], ['L', Math.cos(a1N) * Rr, -Math.sin(a1N) * Rr], ['Z']],
+      { fill: P.accent ? acc(c) : (sc.dim || sc.sub), alpha: 1 });
+    c.graph.byId[wedgeSrc].attrs.hidden = true;
+    var rid = C.duplicator(c.graph, c.cut, c.cut.id + ' / SunRays', c.parent, wedgeSrc, 'linearDistribution', {
+      'generator.count': Nn, 'generator.size': 0, 'generator.direction': 0, position: H.toScene(c, cx, cy)
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / SunRay angles', rid, 0, -(360 - 360 / Nn), rid, 'shapeRotation');
+    var r0N = H.p(P, 'r', 0) * 30, dirN = P.right ? -1 : 1;
+    C.sample(c.graph, rid, c.cut.start, c.cut.end, function (f) {
+      var env = R.env(c, f), e = E.outCubic(cl(env.lt / 0.8));
+      return { rotation: -(r0N + env.ltb * 2.2 * dirN), 'scale.x': Math.max(0.05, e), 'scale.y': Math.max(0.05, e), alpha: al * outE(env) };
+    });
+    return { rays: rid };
+  }
   var cmds = polys.map(function (tri) { return ['M', tri[0][0], tri[0][1], 'L', tri[1][0], tri[1][1], 'L', tri[2][0], tri[2][1], 'Z']; });
   var flatCmds = [];
   polys.forEach(function (tri) { flatCmds.push(['M', tri[0][0], tri[0][1]], ['L', tri[1][0], tri[1][1]], ['L', tri[2][0], tri[2][1]], ['Z']); });
@@ -1093,6 +1355,27 @@ reg('polkaPatch', 'front', function (c) {
   var cols = 6 + (H.p(P, 'n', 0) | 0), rows = 3 + ((H.p(P, 'v', 0) | 0) % 2), s = cl(Math.min(W, Hh) * 0.03, 20 * u, 36 * u);
   var sp = spot(c, bb, (cols - 0.5) * s, (rows - 1) * s * 0.87 + s, P, 24 * u), a0 = sp.ok ? 1 : 0.35, dots = [];
   for (var j = 0; j < rows; j++) for (var i = 0; i < cols; i++) dots.push([sp.x + s * 0.5 + i * s + (j % 2 ? s * 0.5 : 0), sp.y + s * 0.5 + j * s * 0.87, s * 0.32]);
+  if (useNativeDecor(c)) {
+    /* One dot + two interleaved grid Duplicators (odd rows offset by s/2)
+       replace the packed dot path. */
+    var rigP = c.graph.add('null', c.cut.id + ' / PolkaPatch rig', c.parent, c.cut.start, c.cut.end, {});
+    var dotSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Polka dot source', rigP,
+      G.ellipse(0, 0, s * 0.32, s * 0.32), { fill: P.accent ? acc(c) : sc.fg, alpha: 1 });
+    c.graph.byId[dotSrc].attrs.hidden = true;
+    var evenRowsP = Math.ceil(rows / 2), oddRowsP = Math.floor(rows / 2);
+    var id = C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / PolkaPatch even rows', rigP, dotSrc,
+      cols, evenRowsP, s, s * 0.87 * 2,
+      { position: H.toScene(c, sp.x + s * 0.5 + (cols - 1) * s / 2, sp.y + s * 0.5 + (evenRowsP - 1) * s * 0.87) });
+    hideGridInner(c, c.cut.id + ' / PolkaPatch even rows');
+    if (oddRowsP > 0) {
+      C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / PolkaPatch odd rows', rigP, dotSrc,
+        cols, oddRowsP, s, s * 0.87 * 2,
+        { position: H.toScene(c, sp.x + s + (cols - 1) * s / 2, sp.y + s * 0.5 + s * 0.87 + (oddRowsP - 1) * s * 0.87) });
+      hideGridInner(c, c.cut.id + ' / PolkaPatch odd rows');
+    }
+    C.sample(c.graph, rigP, c.cut.start, c.cut.end, function (f) { return { alpha: 0.9 * a0 * inE(R.env(c, f), 0.35, 0) * outE(R.env(c, f)) }; });
+    return { dots: id };
+  }
   var id = C.shape(c.graph, c.cut, c.cut.id + ' / PolkaPatch', c.parent, H.dotCmds(c, dots), { fill: P.accent ? acc(c) : sc.fg, alpha: 0.9 * a0 });
   C.sample(c.graph, id, c.cut.start, c.cut.end, function (f) { return { alpha: 0.9 * a0 * inE(R.env(c, f), 0.35, 0) * outE(R.env(c, f)) }; });
   return { dots: id };
@@ -1195,6 +1478,28 @@ reg('tally', 'front', function (c) {
   var nC = 2 + ((H.p(P, 'n', 0) | 0) % 2), S = cl(Math.min(W, Hh) * 0.064, 40 * u, 76 * u), gp = S * 0.3, fs = FS(c) * 1.05;
   var sp = spot(c, bb, nC * S + (nC - 1) * gp + fs * 3.2, S * 1.1, P, 24 * u), a0 = sp.ok ? 1 : 0.35;
   var col = P.accent ? acc(c) : sc.fg, lw = Math.max(1.6, 3 * u);
+  if (useNativeDecor(c)) {
+    /* One whole tally character (5 strokes in one source) + linearDistribution
+       + shapeTimeOffset Stagger replaces the per-stroke layer loop; strokes
+       reveal as a character instead of one by one. */
+    var tallyCmds = [];
+    SEI.forEach(function (seg) {
+      tallyCmds.push(['M', (seg[0][0] - 0.5) * S, -(seg[0][1] - 0.5) * S],
+        ['L', (seg[1][0] - 0.5) * S, -(seg[1][1] - 0.5) * S]);
+    });
+    var tallySrc = C.shape(c.graph, c.cut, c.cut.id + ' / Tally source', c.parent, tallyCmds,
+      { stroke: col, width: lw, alpha: 1 });
+    c.graph.byId[tallySrc].attrs.hidden = true;
+    C.sample(c.graph, tallySrc, c.cut.start, c.cut.end, function (f) {
+      return { alpha: E.outCubic(cl(R.env(c, f).lt / 0.7)) };
+    });
+    var tallyDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Tally row', c.parent, tallySrc, 'linearDistribution', {
+      'generator.count': nC, 'generator.size': (nC - 1) * (S + gp), 'generator.direction': 0,
+      position: H.toScene(c, sp.x + S / 2 + (nC - 1) * (S + gp) / 2, sp.y + S / 2)
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Tally reveal', tallyDup, 0, (nC - 1) * 5 * 0.14 * c.comp.fps, tallyDup, 'shapeTimeOffset');
+    C.sample(c.graph, tallyDup, c.cut.start, c.cut.end, function (f) { return { alpha: 0.95 * a0 * outE(R.env(c, f)) }; });
+  } else {
   for (var cc = 0; cc < nC; cc++) {
     var x0 = sp.x + cc * (S + gp), y0 = sp.y;
     SEI.forEach(function (seg, k) {
@@ -1202,6 +1507,7 @@ reg('tally', 'front', function (c) {
       var sid = H.poly(c, 'Tally ' + cc + '_' + k, pts, false, { stroke: col, width: lw, alpha: 0.95 * a0 });
       if (sid) C.sample(c.graph, sid, c.cut.start, c.cut.end, function (f) { return { alpha: 0.95 * a0 * E.outCubic(cl((R.env(c, f).lt - (cc * 5 + k) * 0.14) / 0.14)) * outE(R.env(c, f)) }; });
     });
+  }
   }
   var lx = sp.x + nC * (S + gp) - gp + fs * 0.8;
   H.addText(c, 'Tally mul', '\u00d7', lx, sp.y + S * 0.55, fs, { role: 'mono', align: 'center', color: sc.sub });

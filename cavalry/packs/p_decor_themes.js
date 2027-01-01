@@ -9,6 +9,10 @@ function useExperimentalNativeDecor(c) {
   return !!(hp && hp.experimentalDecor === true && hp.duplicator !== false && hp.subMesh !== false);
 }
 
+function useDup(c) {
+  return !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
+}
+
 // C.shape consumes paint only. Local geometry needs an explicit scene transform.
 function placedShape(c, name, commands, paint) {
   var id = C.shape(c.graph, c.cut, c.cut.id + ' / ' + name, c.parent, commands, paint);
@@ -408,6 +412,30 @@ reg('hrDrips', 'src/11p_horror3.js', function (c) {
     return { 'scale.y': Math.max(0.02, E.outCubic(cl(env.lt / 0.4))), alpha: 0.9 * (1 - E.inCubic(env.pOut || 0)) };
   });
   var lim = Math.max(bandMax * 2, bb.y0 - u * 0.05);
+  if (useDup(c) && n >= 4) {
+    /* One combined stalk+drop source: scaling it from the top anchor moves the
+       drop down exactly like the legacy pair. Random field replaces seeded x/L/w,
+       Stagger(shapeTimeOffset) replaces per-drip delay; the bb length clamp and
+       per-drip duration variation are approximated away. */
+    var dL = u * 0.18, dW = Math.max(1, u * 0.008);
+    var dripCmds = [['M', -dW, 0], ['L', dW, 0], ['L', dW * 0.7, -dL], ['L', -dW * 0.7, -dL], ['Z']]
+      .concat(G.ellipse(0, -dL, dW * 1.35, dW * 1.35));
+    var dripSrc = C.shape(c.graph, c.cut, c.cut.id + ' / hrDrips source', c.parent, dripCmds, { fill: col, alpha: 1 });
+    c.graph.byId[dripSrc].attrs.hidden = true;
+    C.sample(c.graph, dripSrc, c.cut.start, c.cut.end, function (f0) {
+      var env = R.env(c, f0), g = E.outCubic(cl(env.lt / 4));
+      return { 'scale.y': Math.max(0.01, g), alpha: g > 0.01 ? 0.9 : 0 };
+    });
+    var dripDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / hrDrips duplicator', c.parent, dripSrc, 'randomDistribution', {
+      'generator.count': n, 'generator.size': [W * 0.94, 0], 'generator.randomSeed': s,
+      position: H.toScene(c, W / 2, bandMax * 0.5)
+    });
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / hrDrips scale', c.parent, 0.45, 1.6, s, dripDup, 'shapeScale');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / hrDrips delay', dripDup, 0, 0.8 * c.comp.fps, dripDup, 'shapeTimeOffset');
+    C.sample(c.graph, dripDup, c.cut.start, c.cut.end, function (f0) {
+      return { alpha: 1 - E.inCubic(R.env(c, f0).pOut || 0) };
+    });
+  } else {
   for (var k = 0; k < n; k++) {
     (function (kk) {
       var x = W * (0.03 + 0.94 * R.hash01(s, kk, 2)), delay = R.hash01(s, kk, 3) * 0.8, dur = 2.5 + R.hash01(s, kk, 4) * 3;
@@ -430,6 +458,7 @@ reg('hrDrips', 'src/11p_horror3.js', function (c) {
         return { 'position.y': anchor[1] - L * g, alpha: g > 0.01 ? 0.9 * out : 0 };
       });
     })(k);
+  }
   }
   return { count: n };
 });
@@ -547,6 +576,29 @@ reg('hzFootprints', 'src/11p_x2_horrorA.js', function (c) {
   var tx = cl(bb.cx + rs(s, 1, 2) * u * 0.1, W * 0.2, W * 0.8), ty = below ? Math.min(Hh * 0.93, bb.y1 + u * 0.1) : Math.max(Hh * 0.07, bb.y0 - u * 0.1);
   var D = Math.hypot(tx - sx, ty - sy), ang = Math.atan2(ty - sy, tx - sx), st = u * 0.1, nSteps = Math.min(14, Math.max(3, Math.floor(D / st)));
   var col = dimC(c, 0.34), fl = u * 0.042, n0 = c.graph.layers.length;
+  if (useDup(c) && nSteps >= 4) {
+    /* Footprints along the sx,sy -> tx,ty line: one source in a rig rotated to the
+       path direction + linearDistribution; Stagger(shapeTimeOffset) is the step
+       cadence. Alternating lateral offset / rotation jitter are dropped. */
+    var fpRig = c.graph.add('null', c.cut.id + ' / hzFootprints rig', c.parent, c.cut.start, c.cut.end, {
+      position: H.toScene(c, (sx + tx) / 2, (sy + ty) / 2), rotation: -ang / DEG
+    });
+    var fpCmds = G.ellipse(fl * 0.2, 0, fl * 0.5, fl * 0.26).concat(G.ellipse(-fl * 0.48, 0, fl * 0.2, fl * 0.18));
+    var fpSrc = C.shape(c.graph, c.cut, c.cut.id + ' / hzFootprints source', fpRig, fpCmds, { fill: col, alpha: 1 });
+    c.graph.byId[fpSrc].attrs.hidden = true;
+    C.sample(c.graph, fpSrc, c.cut.start, c.cut.end, function (f0) {
+      var env = R.env(c, f0), a = cl((env.lt - 0.2) / 0.1);
+      if (a <= 0) return { alpha: 0 };
+      return { alpha: a * (0.32 + 0.5 * Math.exp(-Math.max(0, env.lt - 0.2) * 0.5)) };
+    });
+    var fpDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / hzFootprints duplicator', fpRig, fpSrc, 'linearDistribution', {
+      'generator.count': nSteps, 'generator.size': D * (nSteps - 1) / nSteps, 'generator.direction': 0
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / hzFootprints cadence', fpDup, 0, 0.24 * (nSteps - 1) * c.comp.fps, fpDup, 'shapeTimeOffset');
+    C.sample(c.graph, fpDup, c.cut.start, c.cut.end, function (f0) {
+      return { alpha: 1 - E.inCubic(R.env(c, f0).pOut || 0) };
+    });
+  } else {
   for (var i = 0; i < nSteps; i++) {
     (function (ii) {
       var t0 = 0.2 + ii * 0.24, f = (ii + 0.5) / nSteps, sd = ii % 2 ? 1 : -1;
@@ -564,6 +616,7 @@ reg('hzFootprints', 'src/11p_x2_horrorA.js', function (c) {
         return { alpha: a * out * (0.32 + 0.5 * Math.exp(-age * 0.5)) };
       });
     })(i);
+  }
   }
   H.placeBackFrom(c, n0);
   return { count: nSteps };
@@ -795,6 +848,33 @@ reg('hzCobweb', 'src/11p_x2_horrorA.js', function (c) {
     var len = R0 * (i === 0 || i === nR - 1 ? 1.12 : rr(0.8, 1.05, s, i, 2));
     ends.push([Math.cos(an) * dx, Math.sin(an) * dy, len]);
   }
+  if (useDup(c)) {
+    /* Radial spokes: one spoke + linearDistribution(size 0) fanned by
+       Stagger(shapeRotation) across the quadrant; Random(shapeScale) is the
+       per-spoke length variation, Stagger(shapeTimeOffset) the sequential fade. */
+    var cobRig = c.graph.add('null', c.cut.id + ' / hzCobweb rig', c.parent, c.cut.start, c.cut.end, {
+      position: H.toScene(c, ox, oy)
+    });
+    var spokeSrc = C.shape(c.graph, c.cut, c.cut.id + ' / hzCobweb spoke source', cobRig,
+      [['M', 0, 0], ['L', R0, 0]], { stroke: col, width: lw, alpha: 1 });
+    c.graph.byId[spokeSrc].attrs.hidden = true;
+    C.sample(c.graph, spokeSrc, c.cut.start, c.cut.end, function (f0) {
+      var env = R.env(c, f0);
+      return { alpha: E.outCubic(cl(env.lt / 0.45)) };
+    });
+    var spokeDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / hzCobweb spokes', cobRig, spokeSrc, 'linearDistribution', {
+      'generator.count': nR, 'generator.size': 0, 'generator.direction': 0
+    });
+    var aStart = Math.atan2(0, dx) / DEG, aEnd = Math.atan2(-dy, 0) / DEG;
+    if (dx < 0 && dy > 0) aStart = -180;
+    if (dx < 0 && dy < 0) { aStart = 180; aEnd = 90; }
+    C.stagger(c.graph, c.cut, c.cut.id + ' / hzCobweb fan', spokeDup, aStart, aEnd, spokeDup, 'shapeRotation');
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / hzCobweb spoke length', cobRig, 0.8, 1.12, s, spokeDup, 'shapeScale');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / hzCobweb reveal', spokeDup, 0, 0.05 * (nR - 1) * c.comp.fps, spokeDup, 'shapeTimeOffset');
+    C.sample(c.graph, spokeDup, c.cut.start, c.cut.end, function (f0) {
+      return { alpha: 1 - E.inCubic(R.env(c, f0).pOut || 0) };
+    });
+  } else {
   for (var j = 0; j < nR; j++) {
     (function (ii, e0) {
       var lId = H.line(c, 'hzCobweb rad ' + ii, [[ox, oy], [ox + e0[0] * e0[2], oy + e0[1] * e0[2]]], col, lw, 1);
@@ -803,6 +883,7 @@ reg('hzCobweb', 'src/11p_x2_horrorA.js', function (c) {
         return { alpha: out * E.outCubic(cl((env.lt - ii * 0.05) / 0.45)) };
       });
     })(j, ends[j]);
+  }
   }
   for (var q = 0; q < 5; q++) {
     (function (qq) {
@@ -865,6 +946,24 @@ reg('hzFilmDirt', 'src/11p_x2_horrorA.js', function (c) {
     })(i);
   }
   var nDust = 6 + (H.p(P, 'n', 1) | 0) * 3;
+  if (useDup(c) && nDust >= 4) {
+    /* Dust specks as a random field; Oscillator(shapeOpacity) replaces the
+       per-speck blink. Hair strokes and the text-box exclusion are dropped. */
+    var speckR = Math.max(0.8, u * 0.003);
+    var speckSrc = C.shape(c.graph, c.cut, c.cut.id + ' / hzFilmDirt speck source', c.parent,
+      G.ellipse(0, 0, speckR, speckR), { fill: col, alpha: 1 });
+    c.graph.byId[speckSrc].attrs.hidden = true;
+    var speckDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / hzFilmDirt dust', c.parent, speckSrc, 'randomDistribution', {
+      'generator.count': nDust, 'generator.size': [W, Hh], 'generator.randomSeed': s
+    });
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / hzFilmDirt speck scale', c.parent, 0.5, 2, s, speckDup, 'shapeScale');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / hzFilmDirt blink', c.parent,
+      { frequency: 0.9, amplitude: 0.5, offset: 0.5 }, speckDup, 'shapeOpacity');
+    C.sample(c.graph, speckDup, c.cut.start, c.cut.end, function (f0) {
+      var env = R.env(c, f0), k = E.outCubic(cl(env.lt / 0.3)) * (1 - E.inCubic(env.pOut || 0));
+      return { alpha: 0.55 * k };
+    });
+  } else {
   for (var j = 0; j < nDust; j++) {
     (function (jj) {
       var x = W * R.hash01(s, jj, 7), y = Hh * R.hash01(s, jj, 8);
@@ -885,6 +984,7 @@ reg('hzFilmDirt', 'src/11p_x2_horrorA.js', function (c) {
       }
     })(j);
   }
+  }
   return { count: nScr + nDust };
 });
 
@@ -898,6 +998,31 @@ reg('knSpeedTrail', 'src/11p_kinetic3.js', function (c) {
   var side = Math.abs(roomA - roomB) < u * 0.05 ? (P.right ? 1 : -1) : (roomB > roomA ? 1 : -1);
   var N = 8 + (H.p(P, 'n', 1) | 0) * 3, col = H.subCol(c.sc, c.sc.bg);
   var span = vert ? bb.w : bb.h, len = vert ? bb.h : bb.w, tight = Math.max(roomA, roomB) < u * 0.14;
+  if (useDup(c) && N >= 4 && !tight) {
+    /* Speed lines in a row along the text edge: linearDistribution across the
+       span, Random(shapeScale) for length, Stagger(shapeTimeOffset) for the
+       per-line phase; the whole row drifts along the line direction. */
+    var eEdge = side < 0 ? (vert ? bb.y0 : bb.x0) : (vert ? bb.y1 : bb.x1);
+    var midC = mix(vert ? bb.x0 : bb.y0, vert ? bb.x1 : bb.y1, 0.5);
+    var trailL = u * 0.33;
+    var trailSrc = C.shape(c.graph, c.cut, c.cut.id + ' / knSpeedTrail source', c.parent,
+      vert ? [['M', 0, 0], ['L', 0, -side * trailL]] : [['M', 0, 0], ['L', side * trailL, 0]],
+      { stroke: col, width: Math.max(1.5, u * 0.006), alpha: 1 });
+    c.graph.byId[trailSrc].attrs.hidden = true;
+    C.sample(c.graph, trailSrc, c.cut.start, c.cut.end, function (f0) {
+      var env = R.env(c, f0), o = E.outCubic(cl(env.lt / 0.3)) * (1 - E.inCubic(env.pOut || 0));
+      var ph = (env.ltb * 2) % 1, scLen = Math.max(0.01, o * (0.35 + 0.65 * (1 - ph)));
+      var out = { alpha: 0.52 * o * (1 - ph * 0.5) };
+      if (vert) out['scale.y'] = scLen; else out['scale.x'] = scLen;
+      return out;
+    });
+    var trailDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / knSpeedTrail duplicator', c.parent, trailSrc, 'linearDistribution', {
+      'generator.count': N, 'generator.size': span * 0.84 * (N - 1) / N, 'generator.direction': vert ? 0 : 1,
+      position: vert ? H.toScene(c, midC, eEdge) : H.toScene(c, eEdge, midC)
+    });
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / knSpeedTrail length', c.parent, 0.55, 1.45, s, trailDup, 'shapeScale');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / knSpeedTrail phase', trailDup, 0, 0.5 * c.comp.fps, trailDup, 'shapeTimeOffset');
+  } else {
   for (var i = 0; i < N; i++) {
     (function (ii) {
       var f = (ii + 0.5) / N, lw = Math.max(1.5, u * (0.003 + R.hash01(s, ii, 1) * 0.006));
@@ -921,6 +1046,7 @@ reg('knSpeedTrail', 'src/11p_kinetic3.js', function (c) {
       });
     })(i);
   }
+  }
   return { count: N };
 });
 
@@ -931,6 +1057,40 @@ reg('knWordTicks', 'src/11p_kinetic3.js', function (c) {
   var segW = u * 0.06, segH = Math.max(4, u * 0.011), g = u * 0.014, tot = n * segW + (n - 1) * g;
   var below = bb.y1 + u * 0.08 < Hh * 0.93, y = below ? bb.y1 + u * 0.06 : bb.y0 - u * 0.06;
   var cx = cl(bb.cx, tot / 2 + W * 0.06, W * 0.94 - tot / 2), x0 = cx - tot / 2, ac = acc(c);
+  if (useDup(c) && n >= 4) {
+    /* Tick row as two linearDistributions (track + fill). The fill source grows
+       from its left edge; Stagger(shapeTimeOffset) spreads the word times
+       linearly. The current-tick height pulse is dropped. */
+    var tickPitch = segW + g, tickSpan = (n - 1) * tickPitch;
+    var bgSrc = C.shape(c.graph, c.cut, c.cut.id + ' / knWordTicks bg source', c.parent,
+      G.rect(-segW / 2, -segH / 2, segW, segH), { fill: sc.sub, alpha: 1 });
+    c.graph.byId[bgSrc].attrs.hidden = true;
+    var bgDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / knWordTicks bg', c.parent, bgSrc, 'linearDistribution', {
+      'generator.count': n, 'generator.size': tickSpan, 'generator.direction': 0,
+      position: H.toScene(c, cx, y)
+    });
+    C.sample(c.graph, bgDup, c.cut.start, c.cut.end, function (f0) {
+      var env = R.env(c, f0), o = E.outCubic(cl(env.lt / 0.35)) * (1 - E.inCubic(env.pOut || 0));
+      return { alpha: 0.35 * o };
+    });
+    var fgSrc = C.shape(c.graph, c.cut, c.cut.id + ' / knWordTicks fg source', c.parent,
+      G.rect(0, -segH / 2, segW, segH), { fill: ac, alpha: 1 });
+    c.graph.byId[fgSrc].attrs.hidden = true;
+    C.sample(c.graph, fgSrc, c.cut.start, c.cut.end, function (f0) {
+      var env = R.env(c, f0), f = E.outExpo(cl(env.lt / 0.18));
+      return { 'scale.x': Math.max(0.01, f), alpha: env.lt >= 0 ? 1 : 0 };
+    });
+    var fgDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / knWordTicks fg', c.parent, fgSrc, 'linearDistribution', {
+      'generator.count': n, 'generator.size': tickSpan, 'generator.direction': 0,
+      position: H.toScene(c, cx - segW / 2, y)
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / knWordTicks word delay', fgDup,
+      ts[0] * c.comp.fps, ts[n - 1] * c.comp.fps, fgDup, 'shapeTimeOffset');
+    C.sample(c.graph, fgDup, c.cut.start, c.cut.end, function (f0) {
+      var env = R.env(c, f0), o = E.outCubic(cl(env.lt / 0.35)) * (1 - E.inCubic(env.pOut || 0));
+      return { alpha: o };
+    });
+  } else {
   for (var i = 0; i < n; i++) {
     (function (ii) {
       var x = x0 + ii * (segW + g);
@@ -954,6 +1114,7 @@ reg('knWordTicks', 'src/11p_kinetic3.js', function (c) {
         return { alpha: ii <= k && env.lt >= ts[ii] ? o : 0 };
       });
     })(i);
+  }
   }
   var fs = cl(u * 0.028, 14, 32);
   H.stepText(c, 'knWordTicks cnt', x0 + tot + u * 0.02, y, fs, {
@@ -985,6 +1146,31 @@ reg('kzImpactTicks', 'src/11p_x2_kineticA.js', function (c) {
         var q = tau / 0.5, e = E.outExpo(q);
         return { 'scale.x': Math.max(0.01, e), 'scale.y': Math.max(0.01, e), alpha: (1 - q) * o };
       });
+      if (useDup(c) && N0 >= 4) {
+        /* Impact fan: one tick offset from the origin, fanned by
+           Stagger(shapeRotation); Random(shapeScale) is the length variation.
+           Outward travel becomes growth from the fan centre. */
+        var tickLen = u * 0.05;
+        var tickSrc = C.shape(c.graph, c.cut, c.cut.id + ' / kzImpactTicks source ' + jj, c.parent,
+          [['M', u * 0.045, 0], ['L', u * 0.045 + tickLen, 0]], { stroke: col, width: lw, alpha: 1 });
+        c.graph.byId[tickSrc].attrs.hidden = true;
+        (function (jIdx) {
+          C.sample(c.graph, tickSrc, c.cut.start, c.cut.end, function (f0) {
+            var env = R.env(c, f0), tau = env.lt - ts[jIdx] - 0.04, o = H.io(c, f0, 0.1);
+            if (tau < 0 || tau > 0.5) return { alpha: 0 };
+            var q = tau / 0.5, e = E.outExpo(q);
+            return { 'scale.x': Math.max(0.05, e), 'scale.y': Math.max(0.05, e), alpha: (1 - q * q) * o };
+          });
+        })(jj);
+        var tickDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / kzImpactTicks fan ' + jj, c.parent, tickSrc, 'linearDistribution', {
+          'generator.count': N0, 'generator.size': 0, 'generator.direction': 0, position: scP
+        });
+        var fanHalf = 72 - 72 / N0;
+        C.stagger(c.graph, c.cut, c.cut.id + ' / kzImpactTicks fan angle ' + jj, tickDup,
+          -(base - fanHalf), -(base + fanHalf), tickDup, 'shapeRotation');
+        C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / kzImpactTicks tick length ' + jj, c.parent,
+          0.6, 1.2, s + jj, tickDup, 'shapeScale');
+      } else {
       for (var m = 0; m < N0; m++) {
         (function (mm) {
           var a = (base + mix(-72, 72, (mm + 0.5) / N0) + rs(s, jj, mm) * 7) * DEG;
@@ -1000,6 +1186,7 @@ reg('kzImpactTicks', 'src/11p_x2_kineticA.js', function (c) {
           });
         })(m);
       }
+      }
     })(j);
   }
   return { count: n };
@@ -1010,6 +1197,34 @@ reg('kzBounceDot', 'src/11p_x2_kineticA.js', function (c) {
   var P = c.preset.params || {}, u = Math.min(c.comp.width, c.comp.height), bb = H.decBB(c);
   var ts = wordTimes(c), n = ts.length, A = axisOf(c, bb, P.low ? 1 : -1), col = acc(c), sb = sub(c);
   var r = u * 0.019, gap = u * 0.024, hopH = Math.min(u * 0.075, Math.max(u * 0.02, A.room - gap - r * 3));
+  if (useDup(c) && n >= 4) {
+    /* Landing markers as one linearDistribution along the axis; the pop-in
+       delay is Stagger(shapeTimeOffset), first-marker accent is a ColorArray. */
+    var hw0 = u * 0.016;
+    var mkSrc = C.shape(c.graph, c.cut, c.cut.id + ' / kzBounceDot marker source', c.parent, [
+      ['M', -A.dirv[0] * hw0, A.dirv[1] * hw0], ['L', A.dirv[0] * hw0, -A.dirv[1] * hw0]
+    ], { stroke: sb, width: Math.max(2, u * 0.004), alpha: 1 });
+    c.graph.byId[mkSrc].attrs.hidden = true;
+    C.sample(c.graph, mkSrc, c.cut.start, c.cut.end, function (f0) {
+      var env = R.env(c, f0);
+      if (env.lt < 0) return { alpha: 0 };
+      var sc0 = Math.max(0.05, E.outBack(cl(env.lt / 0.2), 2.5));
+      return { 'scale.x': sc0, 'scale.y': sc0, alpha: 0.85 };
+    });
+    var mkMid = A.at(0.5, gap * 0.45);
+    var mkDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / kzBounceDot markers', c.parent, mkSrc, 'linearDistribution', {
+      'generator.count': n, 'generator.size': A.len * (n - 1) / n, 'generator.direction': A.v ? 1 : 0,
+      position: H.toScene(c, mkMid[0], mkMid[1])
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / kzBounceDot marker delay', mkDup,
+      ts[0] * c.comp.fps, ts[n - 1] * c.comp.fps, mkDup, 'shapeTimeOffset');
+    C.sample(c.graph, mkDup, c.cut.start, c.cut.end, function (f0) {
+      return { alpha: H.io(c, f0, 0.15) };
+    });
+    var mkCols = [];
+    for (var ci = 0; ci < n; ci++) mkCols.push(ci === 0 ? col : sb);
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / kzBounceDot marker palette', c.parent, mkCols, mkDup, 'colors');
+  } else {
   for (var j = 0; j < n; j++) {
     (function (jj) {
       var pt = A.at((jj + 0.5) / n, gap * 0.45), scP = H.toScene(c, pt[0], pt[1]), hw = u * 0.016;
@@ -1023,6 +1238,7 @@ reg('kzBounceDot', 'src/11p_x2_kineticA.js', function (c) {
         return { 'scale.x': sc0, 'scale.y': sc0, alpha: o * 0.85 };
       });
     })(j);
+  }
   }
   var dot = C.shape(c.graph, c.cut, c.cut.id + ' / kzBounceDot ball', c.parent, G.ellipse(0, 0, r, r), { fill: col, alpha: 1 });
   C.sample(c.graph, dot, c.cut.start, c.cut.end, function (f0) {
@@ -1252,6 +1468,38 @@ reg('kzChevronRun', 'src/11p_x2_kineticA.js', function (c) {
     [A.dirv[0] * sz * 0.6, -A.dirv[1] * sz * 0.6],
     [-A.dirv[0] * sz * 0.6 - A.nrm[0] * sz, -(-A.dirv[1] * sz * 0.6 - A.nrm[1] * sz)]
   ];
+  if (useDup(c) && M >= 4) {
+    /* Chevron row as one linearDistribution that marches by one pitch and wraps;
+       the travelling hot chevron stays a single accent shape tracking the head. */
+    var chSrc = C.shape(c.graph, c.cut, c.cut.id + ' / kzChevronRun source', c.parent,
+      chPts.map(function (p, i) { return [i ? 'L' : 'M', p[0], p[1]]; }),
+      { stroke: sb, width: lw, alpha: 1 });
+    c.graph.byId[chSrc].attrs.hidden = true;
+    var chMid = A.at(0.5, d), chMidSc = H.toScene(c, chMid[0], chMid[1]);
+    var chDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / kzChevronRun duplicator', c.parent, chSrc, 'linearDistribution', {
+      'generator.count': M, 'generator.size': A.len * (M - 1) / M, 'generator.direction': A.v ? 1 : 0,
+      position: chMidSc
+    });
+    C.sample(c.graph, chDup, c.cut.start, c.cut.end, function (f0) {
+      var env = R.env(c, f0), lt = env.ltb, o = H.io(c, f0, 0.3);
+      var ph = lt * 0.55; for (var j = 0; j < ts.length; j++) if (lt > ts[j]) ph += 1.2 * (1 - Math.exp(-(lt - ts[j]) * 6));
+      var shift = (ph % 1) * (A.len / M);
+      return {
+        'position.x': chMidSc[0] + A.dirv[0] * shift,
+        'position.y': chMidSc[1] - A.dirv[1] * shift,
+        alpha: 0.3 * o
+      };
+    });
+    var hotId = C.shape(c.graph, c.cut, c.cut.id + ' / kzChevronRun hot', c.parent,
+      chPts.map(function (p, i) { return [i ? 'L' : 'M', p[0], p[1]]; }),
+      { stroke: col, width: lw, alpha: 1 });
+    C.sample(c.graph, hotId, c.cut.start, c.cut.end, function (f0) {
+      var env = R.env(c, f0), lt = env.ltb, k = Math.max(0, curIdx(ts, lt)), o = H.io(c, f0, 0.3);
+      var head = mix(k / n, (k + 1) / n, 0.5) + (k ? -(1 / n) * spr(lt - ts[k], 8, 12) : 0);
+      var pt = A.at(cl(head), d), scP = H.toScene(c, pt[0], pt[1]);
+      return { 'position.x': scP[0], 'position.y': scP[1], alpha: o };
+    });
+  } else {
   for (var m = 0; m < M; m++) {
     (function (mm) {
       var idSub = C.shape(c.graph, c.cut, c.cut.id + ' / kzChevronRun s' + mm, c.parent, chPts.map(function (p, i) { return [i ? 'L' : 'M', p[0], p[1]]; }), {
@@ -1276,6 +1524,7 @@ reg('kzChevronRun', 'src/11p_x2_kineticA.js', function (c) {
         var r = evalM(f0); return { 'position.x': r.scP[0], 'position.y': r.scP[1], alpha: r.hot ? r.a : 0 };
       });
     })(m);
+  }
   }
   return { M: M };
 });
@@ -1864,6 +2113,32 @@ reg('tzDotLeader', 'src/11p_x2_typoA.js', function (c) {
   y = cl(y, m, Hh - m);
   var pitch = Math.max(fs * 0.8, Math.abs(xb - xa) / 36), cnt = Math.min(36, Math.max(1, Math.floor(Math.abs(xb - xa) / pitch)));
   var r = Math.max(1.3 * u, fs * 0.08);
+  if (useDup(c) && cnt >= 4) {
+    /* Dot leader as one linearDistribution; the cubic reveal becomes a linear
+       Stagger(shapeTimeOffset) from the text end towards the numeral. */
+    var dotSrc = C.shape(c.graph, c.cut, c.cut.id + ' / tzDotLeader source', c.parent,
+      G.rect(-r, -r, r * 2, r * 2), { fill: sub(c), alpha: 1 });
+    c.graph.byId[dotSrc].attrs.hidden = true;
+    C.sample(c.graph, dotSrc, c.cut.start, c.cut.end, function (f0) {
+      var env = R.env(c, f0);
+      return { alpha: env.lt >= 0.1 ? 0.8 : 0 };
+    });
+    var dotDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / tzDotLeader duplicator', c.parent, dotSrc, 'linearDistribution', {
+      'generator.count': cnt + 1, 'generator.size': cnt * pitch, 'generator.direction': 0,
+      position: H.toScene(c, xa + dir * cnt * pitch / 2, y)
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / tzDotLeader reveal', dotDup,
+      dir > 0 ? 0 : 0.8 * c.comp.fps, dir > 0 ? 0.8 * c.comp.fps : 0, dotDup, 'shapeTimeOffset');
+    C.sample(c.graph, dotDup, c.cut.start, c.cut.end, function (f0) {
+      return { alpha: tyOut(R.env(c, f0)) };
+    });
+    var numeralN = tyLabel(c, 'tzDotLeader num', num, dir > 0 ? W - m : m, y - ns * 0.12, {
+      size: ns, align: dir > 0 ? 'right' : 'left', color: c.sc.fg,
+      animFn: function (env) { return { alpha: E.outCubic(cl((env.lt - 0.75) / 0.3)) * tyOut(env) }; }
+    });
+    c.graph.byId[numeralN].attrs.letterSpacing = 0.08 * ns;
+    return { cnt: cnt };
+  }
   // The cubic threshold is monotone. Consecutive, disjoint squares that
   // appear on the same frame have identical alpha for the entire cut.
   var next = 0;

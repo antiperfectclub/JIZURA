@@ -13,6 +13,10 @@ function reg(key, build) {
   });
 }
 
+function useDup(c) {
+  return !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
+}
+
 function acc(c) { return H.accCol(c.sc, c.sc.bg, false); }
 function acc2(c) { return H.accCol(c.sc, c.sc.bg, true); }
 function sub(c) { return H.subCol(c.sc, c.sc.bg); }
@@ -545,6 +549,29 @@ reg('xnLevelMeter', function (c) {
   for (var ch = 0; ch < 2; ch++) {
     var y = sp.y + ch * (shh + rg);
     H.addText(c, 'xnMeter ch ' + ch, ch ? 'R' : 'L', sp.x, y + shh / 2, fs, { role: 'mono', align: 'left', color: sc.fg });
+    if (useDup(c)) {
+      /* Meter segments as one linearDistribution per channel: hot-zone colour
+         is a ColorArray, the level threshold becomes a Stagger(shapeOpacity)
+         gradient whose overall brightness follows the channel level. */
+      (function (chIdx, yPos) {
+        var segSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xnMeter seg source ' + chIdx, c.parent,
+          G.rect(-sw / 2, -shh / 2, sw, shh), { fill: sc.fg, alpha: 1 });
+        c.graph.byId[segSrc].attrs.hidden = true;
+        var segDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xnMeter segs ' + chIdx, c.parent, segSrc, 'linearDistribution', {
+          'generator.count': N, 'generator.size': (N - 1) * (sw + sg), 'generator.direction': 0,
+          position: H.toScene(c, x0 + (N - 1) * (sw + sg) / 2 + sw / 2, yPos + shh / 2)
+        });
+        C.stagger(c.graph, c.cut, c.cut.id + ' / xnMeter level gradient ' + chIdx, segDup, 100, 20, segDup, 'shapeOpacity');
+        var segCols = [];
+        for (var ci = 0; ci < N; ci++) segCols.push(ci >= N * 0.75 ? ac : sc.fg);
+        C.colorArray(c.graph, c.cut, c.cut.id + ' / xnMeter palette ' + chIdx, c.parent, segCols, segDup, 'colors');
+        C.sample(c.graph, segDup, c.cut.start, c.cut.end, function (f0) {
+          var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
+          var lvl = cl((0.52 + 0.36 * R.noise1(q.ltb * 3.1 + chIdx * 7.3, s + chIdx) + 0.1 * Math.sin(q.ltb * 9 + chIdx)) * ein(q.t, 0.45));
+          return { alpha: A * q.o * (0.35 + 0.65 * lvl) };
+        });
+      })(ch, y);
+    } else {
     for (var i = 0; i < N; i++) {
       (function (chIdx, segIdx, yPos) {
         var hotc = segIdx >= N * 0.75;
@@ -555,6 +582,7 @@ reg('xnLevelMeter', function (c) {
           return { alpha: A * q.o * (segIdx < Math.round(lvl * N) ? 1 : 0.2) };
         });
       })(ch, i, y);
+    }
     }
   }
   if (!noNo(c)) {
@@ -651,6 +679,34 @@ reg('xnStars', function (c) {
   var P = c.preset.params || {}, sc = c.sc, u = H.decU(c), bb = H.decBB(c), seed = H.p(P, 'seed', c.cut.seed || 20);
   var Rr = 13 * u + 3 * u * cl(H.p(P, 'n', 1) | 0, 1, 3), gap = Rr * 2.35, fs = FS(c), rating = 3.5 + (R.hash(seed, 3) % 4) * 0.5;
   var nn = noNo(c), w = gap * 4 + Rr * 2 + (nn ? 0 : fs * 2.4), h = Rr * 2.1, sp = spot(c, bb, w, h, P, 20 * u), A = sp.ok ? 1 : 0.3, ac = acc(c);
+  if (useDup(c)) {
+    /* Star row as one linearDistribution; filled/unfilled is a ColorArray
+       (unfilled stars become solid sub instead of outline-only), pop-in order
+       is Stagger(shapeTimeOffset). */
+    var starCmds = H.starPts(0, 0, Rr, Rr * 0.42, 5, 0).map(function (pt, idx) {
+      return [idx ? 'L' : 'M', pt[0], -pt[1]];
+    }).concat([['Z']]);
+    var starSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xnStar source', c.parent, starCmds,
+      { fill: ac, stroke: ac, width: Math.max(1.2, 1.6 * u), alpha: 1 });
+    c.graph.byId[starSrc].attrs.hidden = true;
+    C.sample(c.graph, starSrc, c.cut.start, c.cut.end, function (f0) {
+      var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
+      var e = ein(q.t, 0.35, 0, function (z) { return E.outBack(z, 1.6); });
+      return { 'scale.x': Math.max(0.01, e), 'scale.y': Math.max(0.01, e), alpha: 1 };
+    });
+    var starDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xnStars duplicator', c.parent, starSrc, 'linearDistribution', {
+      'generator.count': 5, 'generator.size': 4 * gap, 'generator.direction': 0,
+      position: H.toScene(c, sp.x + Rr + 2 * gap, sp.y + h / 2 + Rr * 0.06)
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / xnStar pop delay', starDup, 0, 4 * 0.06 * c.comp.fps, starDup, 'shapeTimeOffset');
+    var starCols = [];
+    for (var ci2 = 0; ci2 < 5; ci2++) starCols.push(rating - ci2 >= 0.5 ? ac : sub(c));
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / xnStar palette', c.parent, starCols, starDup, 'colors');
+    C.sample(c.graph, starDup, c.cut.start, c.cut.end, function (f0) {
+      var q = phaseOf(c, f0);
+      return { alpha: q.ok ? A * q.o : 0 };
+    });
+  } else {
   for (var i = 0; i < 5; i++) {
     (function (idx) {
       var cx = sp.x + Rr + idx * gap, cy = sp.y + h / 2 + Rr * 0.06, filled = rating - idx >= 0.5;
@@ -662,6 +718,7 @@ reg('xnStars', function (c) {
         return { 'scale.x': Math.max(0.01, e), 'scale.y': Math.max(0.01, e), alpha: A * q.o };
       });
     })(i);
+  }
   }
   if (!nn) H.addText(c, 'xnStars score', rating.toFixed(1), sp.x + w, sp.y + h / 2, fs * 1.15, { role: 'mono', align: 'right', color: sc.fg });
   return { rating: rating };
@@ -826,6 +883,46 @@ reg('xnKeycaps', function (c) {
     bases = bases.concat(H.roundRectCmds(bx + bw / 2 - c.comp.width / 2, c.comp.height / 2 - (sp.y + 5 * u + k / 2), bw, k, 5 * u));
   }
   C.shape(c.graph, c.cut, c.cut.id + ' / xnKeycap bases', c.parent, bases, { stroke: sub(c), width: lw, alpha: A * 0.6 });
+  if (useDup(c) && n >= 4) {
+    /* Letter caps as one linearDistribution (the wider RET cap and all labels
+       stay individual); the sequential press is Stagger(shapeTimeOffset) on a
+       source that carries the press dip. */
+    var capSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xnKeycap source', c.parent,
+      H.roundRectCmds(0, 0, k, k, 5 * u), { fill: sc.bg, stroke: sc.fg, width: lw, alpha: 1 });
+    c.graph.byId[capSrc].attrs.hidden = true;
+    C.sample(c.graph, capSrc, c.cut.start, c.cut.end, function (f0) {
+      var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
+      var dt = q.t - 0.4, pr = dt > 0 ? Math.exp(-dt * 9) : 0;
+      return { 'position.y': -pr * 4 * u, alpha: ein(q.t, 0.3) };
+    });
+    var capDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xnKeycaps duplicator', c.parent, capSrc, 'linearDistribution', {
+      'generator.count': n, 'generator.size': (n - 1) * (k + g), 'generator.direction': 0,
+      position: H.toScene(c, sp.x + (n - 1) * (k + g) / 2 + k / 2, sp.y + k / 2)
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / xnKeycap press delay', capDup, 0, (n - 1) * 0.13 * c.comp.fps, capDup, 'shapeTimeOffset');
+    C.sample(c.graph, capDup, c.cut.start, c.cut.end, function (f0) {
+      var q = phaseOf(c, f0);
+      return { alpha: q.ok ? A * q.o : 0 };
+    });
+    for (var li = 0; li < n; li++) {
+      H.addText(c, 'xnKeycap ch ' + li, ks[li], sp.x + li * (k + g) + k / 2, sp.y + k / 2, fs, {
+        role: 'mono', align: 'center', color: sc.fg
+      });
+    }
+    var retX = sp.x + n * (k + g);
+    var retId = C.shape(c.graph, c.cut, c.cut.id + ' / xnKeycap top ' + n, c.parent,
+      H.roundRectCmds(0, 0, ew, k, 5 * u), { fill: ac, stroke: ac, width: lw, alpha: A });
+    H.addText(c, 'xnKeycap ch ' + n, 'RET', retX + ew / 2, sp.y + k / 2, fs * 0.72, {
+      role: 'mono', align: 'center', color: onC(c, ac)
+    });
+    C.sample(c.graph, retId, c.cut.start, c.cut.end, function (f0) {
+      var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
+      var tp = 0.4 + n * 0.13, dt = q.t - tp, pr = dt > 0 ? Math.exp(-dt * 9) : 0;
+      var pt = H.toScene(c, retX + ew / 2, sp.y + k / 2 + pr * 4 * u);
+      return { 'position.x': pt[0], 'position.y': pt[1], alpha: A * q.o * ein(q.t, 0.3, n * 0.035) };
+    });
+    return { keys: n + 1 };
+  }
   for (var i = 0; i <= n; i++) {
     (function (idx) {
       var kw = idx === n ? ew : k, x = sp.x + idx * (k + g), y = sp.y;

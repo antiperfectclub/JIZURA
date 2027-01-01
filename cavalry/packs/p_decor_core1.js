@@ -323,6 +323,25 @@ reg('progressRing', 'front', function (c) {
   var sp = H.nearBB(c, bb, Rr * 2 + 24 * u, Rr * 2 + 24 * u, P, 22 * u);
   var cx = sp.cx, cy = sp.cy, lw = Math.max(1, u), a0 = sp.ok ? 1 : 0.4;
   var dur = Math.max(0.1, (c.cut.end - c.cut.start) / c.comp.fps);
+  if (useNativeDecor(c)) {
+    /* 60 radial ticks: minor ring (all 60, 3u) + major overlay (every 5th, 6u),
+       fanned by shapeRotation Stagger instead of one baked 60-segment path. */
+    var tkRig = c.graph.add('null', c.cut.id + ' / Prog ticks rig', c.parent, c.cut.start, c.cut.end, { position: H.toScene(c, cx, cy) });
+    [[60, 3 * u, 6, 'minor'], [12, 6 * u, 30, 'major']].forEach(function (spec) {
+      var r0 = Rr + 6 * u;
+      var src = C.shape(c.graph, c.cut, c.cut.id + ' / Prog tick source ' + spec[3], tkRig,
+        [['M', r0, 0], ['L', r0 + spec[1], 0]], { stroke: sc.sub, width: lw, alpha: 1 });
+      c.graph.byId[src].attrs.hidden = true;
+      var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Prog ticks ' + spec[3], tkRig, src, 'linearDistribution', {
+        'generator.count': spec[0], 'generator.size': 0, 'generator.direction': 0
+      });
+      C.stagger(c.graph, c.cut, c.cut.id + ' / Prog tick rotation ' + spec[3], dup,
+        90, 90 - (spec[0] - 1) * spec[2], dup, 'shapeRotation');
+    });
+    C.sample(c.graph, tkRig, c.cut.start, c.cut.end, function (f) {
+      var env = R.env(c, f); return { alpha: 0.55 * a0 * E.outExpo(cl(env.lt / 0.5)) * outE(env) };
+    });
+  } else {
   var tkSegs = [];
   for (var i = 0; i < 60; i++) {
     var an = (-90 + i * 6) * DEG, l = i % 5 === 0 ? 6 * u : 3 * u, r0 = Rr + 6 * u;
@@ -332,6 +351,7 @@ reg('progressRing', 'front', function (c) {
   C.sample(c.graph, tkId, c.cut.start, c.cut.end, function (f) {
     var env = R.env(c, f); return { alpha: 0.55 * a0 * E.outExpo(cl(env.lt / 0.5)) * outE(env) };
   });
+  }
   var bgId = H.circle(c, 'Prog track', cx, cy, Rr, Rr, { stroke: sc.sub, width: lw, alpha: 0.35 * a0 });
   C.sample(c.graph, bgId, c.cut.start, c.cut.end, function (f) {
     var env = R.env(c, f); return { alpha: 0.35 * a0 * E.outExpo(cl(env.lt / 0.5)) * outE(env) };
@@ -378,12 +398,25 @@ reg('timecodeBar', 'front', function (c) {
   }, function (env) { return 'F ' + pad2(Math.floor(Math.max(0, env.lt) * c.comp.fps), 4); }, 10);
   var by = y0 + h - fs * 0.6, lw = Math.max(1, u);
   H.line(c, 'TC base line', [[x0, by], [x0 + w, by]], sc.sub, lw, 0.6 * baseA);
+  if (useNativeDecor(c)) {
+    /* 49 ticks in 3 length tiers: base row + every-4th + every-12th overlay rows. */
+    [[49, 2 * u, w], [13, 4 * u, w], [5, 7 * u, w]].forEach(function (spec, tier) {
+      var src = C.shape(c.graph, c.cut, c.cut.id + ' / TC tick source ' + tier, c.parent,
+        [['M', 0, 0], ['L', 0, spec[1]]], { stroke: sc.sub, width: lw, alpha: 1 });
+      c.graph.byId[src].attrs.hidden = true;
+      C.duplicator(c.graph, c.cut, c.cut.id + ' / TC ticks ' + tier, c.parent, src, 'linearDistribution', {
+        'generator.count': spec[0], 'generator.size': spec[2], 'generator.direction': 0,
+        position: H.toScene(c, x0 + w / 2, by), alpha: 0.6 * baseA
+      });
+    });
+  } else {
   var tk = [];
   for (var i = 0; i <= 48; i++) {
     var tx = x0 + w * i / 48, tl = i % 12 === 0 ? 7 * u : i % 4 === 0 ? 4 * u : 2 * u;
     tk.push([tx, by, tx, by - tl]);
   }
   C.shape(c.graph, c.cut, c.cut.id + ' / TC ticks', c.parent, H.segCmds(c, tk), { stroke: sc.sub, width: lw, alpha: 0.6 * baseA });
+  }
   var spBar = H.toScene(c, x0, by);
   var progBar = C.shape(c.graph, c.cut, c.cut.id + ' / TC prog', c.parent, [['M', 0, 0], ['L', w, 0]], { stroke: sc.fg, width: 2.2 * u, alpha: baseA });
   c.graph.byId[progBar].attrs.position = spBar;
@@ -422,8 +455,29 @@ reg('rulerEdge', 'front', function (c) {
       });
     }
   }
-  var tkId = C.shape(c.graph, c.cut, c.cut.id + ' / Ruler ticks', c.parent, H.segCmds(c, list), { stroke: sc.sub, width: lw, alpha: 0.7 });
+  var tkId;
+  if (useNativeDecor(c)) {
+    /* Tick row in 3 length tiers (base / every-5th / every-10th) as linearDistribution
+       rows; the per-10 number labels above stay independent text layers. */
+    var tkRig = c.graph.add('null', c.cut.id + ' / Ruler ticks rig', c.parent, c.cut.start, c.cut.end, {});
+    tkId = tkRig;
+    [[1, 4.5 * u], [5, 9 * u], [10, 14 * u]].forEach(function (spec, tier) {
+      var cnt = Math.floor(n / spec[0]) + 1, span = (cnt - 1) * st * spec[0];
+      var midAlong = a0 + span / 2, ctr = P2(midAlong, 0);
+      var seg = vert ? [['M', 0, 0], ['L', inward * spec[1], 0]] : [['M', 0, 0], ['L', 0, -inward * spec[1]]];
+      var src = C.shape(c.graph, c.cut, c.cut.id + ' / Ruler tick source ' + tier, tkRig, seg,
+        { stroke: sc.sub, width: lw, alpha: 1 });
+      c.graph.byId[src].attrs.hidden = true;
+      C.duplicator(c.graph, c.cut, c.cut.id + ' / Ruler ticks ' + tier, tkRig, src, 'linearDistribution', {
+        'generator.count': cnt, 'generator.size': span, 'generator.direction': vert ? 1 : 0,
+        position: H.toScene(c, ctr[0], ctr[1])
+      });
+    });
+    C.sample(c.graph, tkRig, c.cut.start, c.cut.end, function (f) { var env = R.env(c, f); return { alpha: 0.7 * E.outCubic(cl(env.lt / 0.55)) * outE(env) }; });
+  } else {
+  tkId = C.shape(c.graph, c.cut, c.cut.id + ' / Ruler ticks', c.parent, H.segCmds(c, list), { stroke: sc.sub, width: lw, alpha: 0.7 });
   C.sample(c.graph, tkId, c.cut.start, c.cut.end, function (f) { var env = R.env(c, f); return { alpha: 0.7 * E.outCubic(cl(env.lt / 0.55)) * outE(env) }; });
+  }
   var blId = H.line(c, 'Ruler baseline', [P2(a0, 0), P2(a1, 0)], sc.sub, lw, 0.5);
   C.sample(c.graph, blId, c.cut.start, c.cut.end, function (f) { var env = R.env(c, f); return { alpha: 0.5 * E.outCubic(cl(env.lt / 0.55)) * outE(env) }; });
   var lo = cl(vert ? bb.y0 : bb.x0, a0, a1), hi = cl(vert ? bb.y1 : bb.x1, a0, a1), mid = (lo + hi) / 2, off = 26 * u;
@@ -586,6 +640,53 @@ reg('concentricSquares', 'front', function (c) {
   var sp = P.corner ? H.cornerSpot(c, bb, S * 1.2, S * 1.2, P, 1) : H.nearBB(c, bb, S * 1.2, S * 1.2, P, 24 * u);
   var n = Math.min(8, 5 + (H.p(P, 'n', 1) | 0)), lw = Math.max(1, 1.2 * u), tunnel = (H.p(P, 'v', 0) | 0) % 2 === 1;
   var baseA = sp.ok ? 1 : 0.35, dir = P.right ? 1 : -1, scPt = H.toScene(c, sp.cx, sp.cy);
+  if (useNativeDecor(c)) {
+    /* One square source fanned by Staggers: scale (concentric shrink), rotation,
+       opacity gradient and per-ring delay (shapeTimeOffset). Tunnel variant keeps the
+       cyclic scale/alpha on the source and offsets each ring's phase instead. */
+    var accIdx = H.p(P, 'n', 1) | 0, rotStep = 6 + H.p(P, 'r', 0.4) * 8;
+    var rig = c.graph.add('null', c.cut.id + ' / ConcSq rig', c.parent, c.cut.start, c.cut.end, { position: scPt });
+    if (!tunnel) {
+      C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
+        return { rotation: -(R.env(c, f).ltb * 7 * dir) };
+      });
+    }
+    var s0 = S * 0.5;
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / ConcSq source', rig, G.rect(-s0, -s0, s0 * 2, s0 * 2),
+      { stroke: sc.fg, width: lw, alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    if (tunnel) {
+      C.sample(c.graph, src, c.cut.start, c.cut.end, function (f) {
+        var env = R.env(c, f), e = E.outExpo(cl(env.lt / 0.5));
+        var ff = (env.ltb * 0.18) % 1, sck = Math.max(0.05, 0.08 + 0.92 * ff);
+        return { rotation: -(H.p(P, 'r', 0) > 0.5 ? 45 : 0), 'scale.x': sck, 'scale.y': sck, alpha: Math.sin(Math.PI * ff) * e * outE(env) };
+      });
+    } else {
+      C.sample(c.graph, src, c.cut.start, c.cut.end, function (f) {
+        var env = R.env(c, f), e = E.outExpo(cl(env.lt / 0.5));
+        return { alpha: e * outE(env) };
+      });
+    }
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / ConcSq rings', rig, src, 'linearDistribution', {
+      'generator.count': n, 'generator.size': 0, 'generator.direction': 0, alpha: baseA
+    });
+    if (tunnel) {
+      C.stagger(c.graph, c.cut, c.cut.id + ' / ConcSq phase', dup,
+        0, (n - 1) / n / 0.18 * c.comp.fps, dup, 'shapeTimeOffset');
+    } else {
+      C.stagger(c.graph, c.cut, c.cut.id + ' / ConcSq scale', dup,
+        1, 1 - (n - 1) / n * 0.86, dup, 'shapeScale');
+      C.stagger(c.graph, c.cut, c.cut.id + ' / ConcSq rotation', dup,
+        0, -(n - 1) * rotStep, dup, 'shapeRotation');
+      C.stagger(c.graph, c.cut, c.cut.id + ' / ConcSq opacity', dup,
+        1, 0.45 + 0.55 / n, dup, 'shapeOpacity');
+      C.stagger(c.graph, c.cut, c.cut.id + ' / ConcSq delay', dup,
+        0, (n - 1) * 0.045 * c.comp.fps, dup, 'shapeTimeOffset');
+    }
+    var ringCols = [];
+    for (var ci = 0; ci < n; ci++) ringCols.push(ci === accIdx ? sc.accent : sc.fg);
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / ConcSq palette', rig, ringCols, dup, 'colors');
+  } else {
   for (var i = 0; i < n; i++) {
     (function (idx) {
       var s = S * 0.5 * (tunnel ? 1 : (1 - idx / n * 0.86));
@@ -602,6 +703,7 @@ reg('concentricSquares', 'front', function (c) {
         return { rotation: -(rot0 + env.ltb * 7 * dir), alpha: baseA * (0.45 + 0.55 * (1 - idx / n)) * e * outE(env) };
       });
     })(i);
+  }
   }
   H.circle(c, 'ConcSq center', sp.cx, sp.cy, 2.4 * u, 2.4 * u, { fill: sc.accent, alpha: baseA });
   return { count: n };
@@ -672,6 +774,31 @@ reg('lineBurst', 'front', function (c) {
     var seg = [px + Math.cos(th) * d0, py + Math.sin(th) * d0, px + Math.cos(th) * (d0 + len), py + Math.sin(th) * (d0 + len)];
     (i % 6 === 0 ? accSegs : mainSegs).push(seg);
   }
+  if (useNativeDecor(c)) {
+    /* Radial burst as one segment source fanned by shapeRotation Stagger on an
+       elliptically-scaled rig (superellipse radius approximated), random per-ray
+       length, accent every 6th via ColorArray. */
+    var rBase = (A + B) / 2, len0 = 20 * u * (P.big ? 1.5 : 1);
+    var rig = c.graph.add('null', c.cut.id + ' / LineBurst rig', c.parent, c.cut.start, c.cut.end,
+      { position: H.toScene(c, bb.cx, bb.cy) });
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / LineBurst source', rig,
+      [['M', rBase, 0], ['L', rBase + len0, 0]], { stroke: sc.fg, width: 1.6 * u, alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / LineBurst rays', rig, src, 'linearDistribution', {
+      'generator.count': Nn, 'generator.size': 0, 'generator.direction': 0
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / LineBurst fan', dup,
+      0, -360 * (Nn - 1) / Nn, dup, 'shapeRotation');
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / LineBurst length', rig, 0.85, 1.15, seed, dup, 'shapeScale');
+    var rayCols = [];
+    for (var ci = 0; ci < Nn; ci++) rayCols.push(ci % 6 === 0 ? sc.accent : sc.fg);
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / LineBurst palette', rig, rayCols, dup, 'colors');
+    C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
+      var env = R.env(c, f), e = E.outExpo(cl(env.lt / 0.35)), s = 0.8 + 0.2 * e + 0.08 * E.inCubic(env.pOut);
+      return { 'scale.x': s * A / rBase, 'scale.y': s * B / rBase, alpha: 0.85 * e * outE(env) };
+    });
+    return { main: dup };
+  }
   var id1 = C.shape(c.graph, c.cut, c.cut.id + ' / LineBurst main', c.parent, H.segCmds(c, mainSegs), { stroke: sc.fg, width: 1.6 * u, alpha: 0.85 });
   var id2 = accSegs.length ? C.shape(c.graph, c.cut, c.cut.id + ' / LineBurst acc', c.parent, H.segCmds(c, accSegs), { stroke: sc.accent, width: 2.4 * u, alpha: 1 }) : null;
   [id1, id2].forEach(function (id, k) {
@@ -695,7 +822,18 @@ reg('plusGrid', 'front', function (c) {
     var x = sp.x + ps + i * s, y = sp.y + ps + j * s;
     list.push([x - ps, y, x + ps, y], [x, y - ps, x, y + ps]);
   }
-  var gridId = C.shape(c.graph, c.cut, c.cut.id + ' / PlusGrid', c.parent, H.segCmds(c, list), { stroke: sc.sub, width: Math.max(1, 1.3 * u), alpha: a0 });
+  var gridId;
+  if (useNativeDecor(c)) {
+    var plusSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Plus source', c.parent,
+      [['M', -ps, 0], ['L', ps, 0], ['M', 0, -ps], ['L', 0, ps]],
+      { stroke: sc.sub, width: Math.max(1, 1.3 * u), alpha: 1 });
+    c.graph.byId[plusSrc].attrs.hidden = true;
+    gridId = C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / PlusGrid', c.parent, plusSrc, cols, rows, s, s, {
+      position: H.toScene(c, sp.x + ps + (cols - 1) * s / 2, sp.y + ps + (rows - 1) * s / 2)
+    });
+  } else {
+    gridId = C.shape(c.graph, c.cut, c.cut.id + ' / PlusGrid', c.parent, H.segCmds(c, list), { stroke: sc.sub, width: Math.max(1, 1.3 * u), alpha: a0 });
+  }
   C.sample(c.graph, gridId, c.cut.start, c.cut.end, function (f) {
     var env = R.env(c, f); return { alpha: a0 * E.outCubic(cl(env.lt / 0.35)) * outE(env) };
   });
@@ -723,12 +861,55 @@ reg('guides', 'front', function (c) {
   if (vert) [X0, X1].forEach(function (xx) {
     if (xx > 0 && xx < W) for (var y = 0; y < Hh; y += dashPer) segs.push([xx, y, xx, Math.min(Hh, y + dashOn)]);
   });
-  var gId = C.shape(c.graph, c.cut, c.cut.id + ' / Guides', c.parent, H.segCmds(c, segs), { stroke: col, width: lw, alpha: 0.75 });
+  var gId, hId;
+  if (useNativeDecor(c)) {
+    /* Dashed guide lines as linearDistribution dash rows (one per guide line);
+       corner handles as a 2x2 gridDuplicator. */
+    var gRig = c.graph.add('null', c.cut.id + ' / Guides rig', c.parent, c.cut.start, c.cut.end, {});
+    gId = gRig;
+    var hSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Guide dash source H', gRig,
+      [['M', 0, 0], ['L', dashOn, 0]], { stroke: col, width: lw, alpha: 1 });
+    c.graph.byId[hSrc].attrs.hidden = true;
+    var nDashX = Math.ceil(W / dashPer), spanX = (nDashX - 1) * dashPer;
+    [Y0, Y1].forEach(function (yy, li) {
+      if (!(yy > 0 && yy < Hh)) return;
+      C.duplicator(c.graph, c.cut, c.cut.id + ' / Guide dashes H' + li, gRig, hSrc, 'linearDistribution', {
+        'generator.count': nDashX, 'generator.size': spanX, 'generator.direction': 0,
+        position: H.toScene(c, spanX / 2, yy)
+      });
+    });
+    if (vert) {
+      var vSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Guide dash source V', gRig,
+        [['M', 0, 0], ['L', 0, -dashOn]], { stroke: col, width: lw, alpha: 1 });
+      c.graph.byId[vSrc].attrs.hidden = true;
+      var nDashY = Math.ceil(Hh / dashPer), spanY = (nDashY - 1) * dashPer;
+      [X0, X1].forEach(function (xx, li) {
+        if (!(xx > 0 && xx < W)) return;
+        C.duplicator(c.graph, c.cut, c.cut.id + ' / Guide dashes V' + li, gRig, vSrc, 'linearDistribution', {
+          'generator.count': nDashY, 'generator.size': spanY, 'generator.direction': 1,
+          position: H.toScene(c, xx, spanY / 2)
+        });
+      });
+    }
+    C.sample(c.graph, gRig, c.cut.start, c.cut.end, function (f) {
+      return { alpha: 0.75 * E.outExpo(cl(R.env(c, f).lt / 0.6)) * outE(R.env(c, f)) };
+    });
+    var hsN = 3.5 * u;
+    var sqSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Guide handle source', c.parent,
+      G.rect(-hsN, -hsN, hsN * 2, hsN * 2), { stroke: sc.fg, width: lw, alpha: 1 });
+    c.graph.byId[sqSrc].attrs.hidden = true;
+    hId = C.gridDuplicator(c.graph, c.cut, c.cut.id + ' / Guide handles', c.parent, sqSrc, 2, 2,
+      Math.max(1, X1 - X0), Math.max(1, Y1 - Y0), {
+        position: H.toScene(c, (X0 + X1) / 2, (Y0 + Y1) / 2)
+      });
+  } else {
+  gId = C.shape(c.graph, c.cut, c.cut.id + ' / Guides', c.parent, H.segCmds(c, segs), { stroke: col, width: lw, alpha: 0.75 });
   C.sample(c.graph, gId, c.cut.start, c.cut.end, function (f) {
     return { alpha: 0.75 * E.outExpo(cl(R.env(c, f).lt / 0.6)) * outE(R.env(c, f)) };
   });
   var hs = 3.5 * u, sqs = [[X0, Y0], [X1, Y0], [X0, Y1], [X1, Y1]].map(function (pt) { return [pt[0] - hs, pt[1] - hs, hs * 2, hs * 2]; });
-  var hId = C.shape(c.graph, c.cut, c.cut.id + ' / Guide handles', c.parent, H.rectCmds(c, sqs), { stroke: sc.fg, width: lw, alpha: 1 });
+  hId = C.shape(c.graph, c.cut, c.cut.id + ' / Guide handles', c.parent, H.rectCmds(c, sqs), { stroke: sc.fg, width: lw, alpha: 1 });
+  }
   C.sample(c.graph, hId, c.cut.start, c.cut.end, function (f) { return { alpha: inE(R.env(c, f), 0.3, 0.3) * outE(R.env(c, f)) }; });
   var fs = FS(c) * 0.75, m = H.decMG(c) * 0.5;
   H.addText(c, 'Guide Y0', 'Y ' + pad2(Y0, 4), m, Y0 - fs * 0.8, fs, { role: 'mono', align: 'left', color: col }, function (env) { return { alpha: inE(env, 0.3, 0.3) * outE(env) }; });
@@ -834,6 +1015,33 @@ reg('checkerStrip', 'front', function (c) {
     if ((i + j) % 2 !== 0) continue;
     var k = v === 1 ? cl(1 - (i * ch) / L * 0.95) : 1, cw = ch * k, rh = ch * k;
     rectList.push([sp.x + i * ch + (ch - cw) / 2, sp.y + (v === 2 ? 5 * u : 0) + j * ch + (ch - rh) / 2, Math.min(cw, L - i * ch), rh]);
+  }
+  if (useNativeDecor(c)) {
+    /* Checkerboard as one linearDistribution row per strip row (step 2*ch, offset
+       by row parity); v=1 shrink gradient via shapeScale Stagger. */
+    var rig = c.graph.add('null', c.cut.id + ' / Checker rig', c.parent, c.cut.start, c.cut.end, {});
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Checker cell source', rig,
+      G.rect(-ch / 2, -ch / 2, ch, ch), { fill: P.accent ? sc.accent : sc.fg, alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    for (var j2 = 0; j2 < rows; j2++) {
+      var i0 = j2 % 2, cnt = 0;
+      for (var i2 = i0; i2 * ch < L; i2 += 2) cnt++;
+      if (!cnt) continue;
+      var firstCx = sp.x + i0 * ch + ch / 2, span = (cnt - 1) * 2 * ch;
+      var rowDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Checker row ' + j2, rig, src, 'linearDistribution', {
+        'generator.count': cnt, 'generator.size': span, 'generator.direction': 0,
+        position: H.toScene(c, firstCx + span / 2, sp.y + (v === 2 ? 5 * u : 0) + j2 * ch + ch / 2)
+      });
+      if (v === 1 && cnt > 1) {
+        var kFirst = cl(1 - (i0 * ch) / L * 0.95), kLast = cl(1 - ((i0 + (cnt - 1) * 2) * ch) / L * 0.95);
+        C.stagger(c.graph, c.cut, c.cut.id + ' / Checker shrink ' + j2, rowDup,
+          Math.max(0.05, kFirst), Math.max(0.05, kLast), rowDup, 'shapeScale');
+      }
+    }
+    C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
+      var env = R.env(c, f); return { alpha: 0.9 * a0 * E.outExpo(cl(env.lt / 0.55)) * outE(env) };
+    });
+    return { checker: rig };
   }
   var id = C.shape(c.graph, c.cut, c.cut.id + ' / Checker strip', c.parent, H.rectCmds(c, rectList), { fill: P.accent ? sc.accent : sc.fg, alpha: 0.9 * a0 });
   C.sample(c.graph, id, c.cut.start, c.cut.end, function (f) {
@@ -1000,6 +1208,31 @@ reg('rainStreaks', 'back', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c);
   var seed = H.p(P, 'seed', c.cut.seed || 97), sl = (P.right ? 1 : -1) * (8 + H.p(P, 'r', 0.4) * 10) * DEG, tn = Math.tan(sl);
   var col = dark(c) ? sc.sub : sc.fg, dkMul = dark(c) ? 1 : 0.75;
+  if (useNativeDecor(c)) {
+    /* Per band: 24 streaks as randomDistribution of one slanted segment source,
+       band fall cycle sampled on the duplicator. */
+    for (var band2 = 0; band2 < 3; band2++) {
+      (function (bi) {
+        var vy = (1200 + bi * 500) * u;
+        var len = (36 + (bi * 0.35 + 0.15) * 80) * u;
+        var src = C.shape(c.graph, c.cut, c.cut.id + ' / Rain streak source ' + bi, c.parent,
+          [['M', 0, 0], ['L', len * tn, -len]],
+          { stroke: col, width: Math.max(1, [0.9, 1.2, 1.6][bi] * u), alpha: 1 });
+        c.graph.byId[src].attrs.hidden = true;
+        var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Rain layer ' + bi, c.parent, src, 'randomDistribution', {
+          'generator.count': 24, 'generator.size': [W, Hh], 'generator.randomSeed': seed + bi * 101
+        });
+        C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Rain length ' + bi, c.parent,
+          0.8, 1.2, seed + bi, dup, 'shapeScale');
+        var al = [0.18, 0.3, 0.46][bi] * dkMul;
+        C.sample(c.graph, dup, c.cut.start, c.cut.end, function (f) {
+          var env = R.env(c, f), cyc = (vy * env.ltb) % (Hh * 0.5);
+          return { 'position.x': -cyc * tn, 'position.y': -cyc, alpha: al * outE(env) * inE(env, 0.45, 0, E.outCubic) };
+        });
+      })(band2);
+    }
+    return { layers: 3 };
+  }
   for (var band = 0; band < 3; band++) {
     (function (bi) {
       var segs = [], vy = (1200 + bi * 500) * u;
@@ -1024,6 +1257,29 @@ reg('rainStreaks', 'back', function (c) {
 reg('snow', 'back', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c);
   var seed = H.p(P, 'seed', c.cut.seed || 101), col = dark(c) ? sc.fg : sc.sub, dkMul = dark(c) ? 1 : 0.55;
+  if (useNativeDecor(c)) {
+    /* Per layer: 24 flakes as randomDistribution of one dot source, layer drift
+       sampled on the duplicator, per-flake radius via Random shapeScale. */
+    for (var lay2 = 0; lay2 < 3; lay2++) {
+      (function (li) {
+        var vy = (24 + li * 22) * u, rad = [2, 3.4, 5.6][li] * u;
+        var src = C.shape(c.graph, c.cut, c.cut.id + ' / Snow source ' + li, c.parent,
+          G.ellipse(0, 0, Math.max(0.5, rad), Math.max(0.5, rad)), { fill: col, alpha: 1 });
+        c.graph.byId[src].attrs.hidden = true;
+        var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Snow layer ' + li, c.parent, src, 'randomDistribution', {
+          'generator.count': 24, 'generator.size': [W, Hh], 'generator.randomSeed': seed + li * 101
+        });
+        C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Snow radius ' + li, c.parent,
+          0.8, 1.2, seed + li, dup, 'shapeScale');
+        var al = [0.35, 0.55, 0.75][li] * dkMul;
+        C.sample(c.graph, dup, c.cut.start, c.cut.end, function (f) {
+          var env = R.env(c, f);
+          return { 'position.x': Math.sin(env.ltb * 0.9 + li) * (8 + li * 10) * u + (P.right ? 1 : -1) * env.ltb * 8 * u, 'position.y': -((vy * env.ltb) % (Hh * 0.4)), alpha: al * outE(env) * inE(env, 0.5, 0, E.outCubic) };
+        });
+      })(lay2);
+    }
+    return { layers: 3 };
+  }
   for (var lay = 0; lay < 3; lay++) {
     (function (li) {
       var dots = [], vy = (24 + li * 22) * u;

@@ -160,6 +160,14 @@ const old = audit && load(file => files.includes(file) ?
 const before = old && measure(old, true);
 const after = measure(current);
 const procedural = new Set(['stripes', 'dots', 'sparks', 'xlLadder', 'tyGlyphBody', 'hrDustBeam', 'wzUroko']);
+// Guard policy: useDup conversions are native by default and fall back only when the
+// host profile disables duplicator/subMesh. The older experimentalDecor recipes above
+// (except stripes, which was already default-on) still require explicit opt-in.
+const defaultOn = new Set(['stripes', 'hrDrips', 'hzFootprints', 'hzCobweb', 'hzFilmDirt',
+  'knSpeedTrail', 'knWordTicks', 'kzImpactTicks', 'kzBounceDot', 'kzChevronRun', 'tzDotLeader']);
+// knWordTicks/kzBounceDot need word timings the assembly context does not supply yet,
+// so their native branch is dormant here and verified by direct invocation instead.
+const dormantNative = new Set(['knWordTicks', 'kzBounceDot']);
 const flattened = ['hrDrips', 'hrScratches', 'hzHandprints', 'knSpeedTrail', 'tzTrackMarks', 'wzUme', 'tzDotLeader'];
 
 // Compare effective transforms, paint and ordered visible contours after removing
@@ -196,9 +204,17 @@ function matrixTests() {
       const a = fixture(key, params, opts);
       const [def, legacy, exp] = graphs(a);
       assert(!legacy.layers.some(n => /^(duplicator|subMesh|stagger|oscillator|random|noise|falloff|colorArray|connectShape)$/.test(n.type)), key);
-      if (key !== 'stripes') assert.equal(json(def.layers), json(legacy.layers), key);
-      if (!procedural.has(key)) assert.equal(json(def.layers), json(exp.layers), key);
-      if (duplicates(exp).length) assert(exp.layers.length < legacy.layers.length, key + ' net cost');
+      if (!defaultOn.has(key)) assert.equal(json(def.layers), json(legacy.layers), key);
+      // Default-on and non-procedural recipes are unaffected by the experimental flag;
+      // experimental-only recipes differ between default (legacy) and experimental.
+      if (!procedural.has(key) || defaultOn.has(key)) assert.equal(json(def.layers), json(exp.layers), key);
+      if (duplicates(exp).length) {
+        // hzCobweb trades radial layers for behaviour nodes at equal total layer count
+        // while still reducing path layers, so net cost is <=, not <.
+        assert(exp.layers.length <= legacy.layers.length, key + ' net cost');
+        assert(exp.layers.filter(n => n.type === 'path').length <
+          legacy.layers.filter(n => n.type === 'path').length, key + ' path cost');
+      }
       assert.equal(json(exp.layers), json(compile(current, a, modes.experimental).layers), key + ' seed');
       if (old) {
         const ref = compile(old, a, modes.legacy, true);
@@ -217,6 +233,15 @@ function matrixTests() {
     for (const flag of ['duplicator', 'subMesh']) {
       const g = compile(current, a, { hostProfile: { experimentalDecor: true, [flag]: false } });
       assert.equal(duplicates(g).length, 0);
+    }
+  }
+  for (const key of defaultOn) {
+    if (dormantNative.has(key)) continue;
+    const a = fixture(key);
+    assert(duplicates(compile(current, a, modes.default)).length, key + ' default-on');
+    for (const flag of ['duplicator', 'subMesh']) {
+      const g = compile(current, a, { hostProfile: { [flag]: false } });
+      assert.equal(duplicates(g).length, 0, key + ' fallback ' + flag);
     }
   }
 }
@@ -423,7 +448,9 @@ function dots(o) {
 }
 
 function leader(o, right) {
-  const a = fixture('tzDotLeader', { right }, o), g = compile(current, a, modes.default), b = bounds(a);
+  // Batched-dot geometry is the legacy fallback; default mode is a duplicator row.
+  const a = fixture('tzDotLeader', { right }, o), g = compile(current, a, modes.legacy), b = bounds(a);
+  assert(duplicates(compile(current, a, modes.default)).length, 'tzDotLeader default-on');
   const dots = nodes(g, /tzDotLeader d\d/), label = nodes(g, /tzDotLeader num/)[0];
   const w = a.composition.width, gap = 14 + Math.min(b.w, b.h) * 0.06, dir = right ? 1 : -1;
   const xa = right ? b.x1 + gap : b.x0 - gap;
