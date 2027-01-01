@@ -4,9 +4,9 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, TAU = H.TAU, DEG = H.DEG;
 
-function useExperimentalNativeDecor(c) {
+function useNativeDecor(c) {
   var hp = c.options && c.options.hostProfile;
-  return !!(hp && hp.experimentalDecor === true && hp.duplicator !== false && hp.subMesh !== false);
+  return !(hp && (hp.duplicator === false || hp.subMesh === false));
 }
 
 function reg(key, layerType, build, diffs) {
@@ -56,8 +56,7 @@ reg('stripes', 'back', function (c) {
   });
   var w = Hh * 0.04, col = P.accent ? sc.accent : (sc.dim || sc.sub);
   var stripH = Hh * 0.36, count = 13, span = (count - 1) * w * 2;
-  var useNative = !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
-  if (useNative) {
+  if (useNativeDecor(c)) {
     // Only the duplicator owns the 0.9 opacity. The source is neutral even if multiplied.
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Stripe source', rig, G.rect(-w / 2, -stripH / 2, w, stripH), { fill: col, alpha: 1 });
     c.graph.byId[src].attrs.hidden = true;
@@ -308,7 +307,7 @@ reg('dots', 'front', function (c) {
   C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
     return { rotation: -(R.env(c, f).ltb * 20) };
   });
-  if (useExperimentalNativeDecor(c)) {
+  if (useNativeDecor(c)) {
     var baseDot = C.shape(c.graph, c.cut, c.cut.id + ' / Ring dot source', rig, G.ellipse(0, 0, 2.5, 2.5), { fill: sc.fg, alpha: 1 });
     c.graph.byId[baseDot].attrs.hidden = true;
     var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Dots ring duplicator', rig, baseDot, 'pointDistribution', {
@@ -417,7 +416,7 @@ reg('sparks', 'front', function (c) {
   var seed = pNum(P, 'seed', c.cut.seed || 73), n = Math.min(14, Math.max(1, pNum(P, 'n', 6)));
   var ids = [];
   // Random distribution cannot reproduce the seeded arm counts, delays or spins.
-  if (useExperimentalNativeDecor(c) && n > 5) {
+  if (useNativeDecor(c) && n > 5) {
     var u = H.decU(c), rad = Hh * 0.0275, cmds = [];
     for (var a = 0; a < 4; a++) {
       var an = a * Math.PI / 4;
@@ -428,7 +427,7 @@ reg('sparks', 'front', function (c) {
     });
     c.graph.byId[src].attrs.hidden = true;
     var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Sparks', c.parent, src, 'randomDistribution', {
-      'generator.count': n, 'generator.size': [W, Hh], 'generator.randomSeed': seed
+      'generator.count': n, 'generator.size': [W, Hh], 'generator.randomSeed': seed | 0
     });
     C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Spark scale', c.parent, 0.5, 1.45, seed, dup, 'shapeScale');
     C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Spark rotation', c.parent, -180, 180, seed + 1, dup, 'shapeRotation');

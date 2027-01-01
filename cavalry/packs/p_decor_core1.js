@@ -265,7 +265,7 @@ reg('radar', 'front', function (c) {
     });
     C.stagger(c.graph, c.cut, c.cut.id + ' / Sweep ray rotation', rayDup, 0, -24, rayDup, 'shapeRotation');
     C.stagger(c.graph, c.cut, c.cut.id + ' / Sweep ray opacity', rayDup,
-      baseA * 0.35 * (1 - 5 / 6), baseA * 0.35 * (1 - 1 / 6), rayDup, 'shapeOpacity');
+      baseA * 35 * (1 - 5 / 6), baseA * 35 * (1 - 1 / 6), rayDup, 'shapeOpacity');
     C.sample(c.graph, rayDup, c.cut.start, c.cut.end, function (f) { return { alpha: outE(R.env(c, f)) }; });
   } else {
     for (var k = 0; k < 6; k++) {
@@ -288,7 +288,7 @@ reg('radar', 'front', function (c) {
     var blips = C.duplicator(c.graph, c.cut, c.cut.id + ' / Radar blips', rig, blipSrc, 'randomDistribution', {
       'generator.count': nB,
       'generator.size': [Rr * 1.8, Rr * 1.8],
-      'generator.randomSeed': seed
+      'generator.randomSeed': seed | 0
     });
     C.sample(c.graph, blips, c.cut.start, c.cut.end, function (f) { return { alpha: baseA * outE(R.env(c, f)) }; });
   } else {
@@ -679,7 +679,7 @@ reg('concentricSquares', 'front', function (c) {
       C.stagger(c.graph, c.cut, c.cut.id + ' / ConcSq rotation', dup,
         0, -(n - 1) * rotStep, dup, 'shapeRotation');
       C.stagger(c.graph, c.cut, c.cut.id + ' / ConcSq opacity', dup,
-        1, 0.45 + 0.55 / n, dup, 'shapeOpacity');
+        100, 45 + 55 / n, dup, 'shapeOpacity');
       C.stagger(c.graph, c.cut, c.cut.id + ' / ConcSq delay', dup,
         0, (n - 1) * 0.045 * c.comp.fps, dup, 'shapeTimeOffset');
     }
@@ -1132,7 +1132,7 @@ reg('confetti', 'front', function (c) {
       G.rect(-8 * u, -5 * u, 16 * u, 10 * u), { fill: cols[0], alpha: 1 });
     c.graph.byId[src].attrs.hidden = true;
     var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Confetti', rig, src, 'randomDistribution', {
-      'generator.count': Nn, 'generator.size': [W, Hh], 'generator.randomSeed': seed
+      'generator.count': Nn, 'generator.size': [W, Hh], 'generator.randomSeed': seed | 0
     });
     C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Confetti scale', rig, 0.65, 1.4, seed, dup, 'shapeScale');
     C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Confetti rotation', rig, -180, 180, seed + 1, dup, 'shapeRotation');
@@ -1173,7 +1173,7 @@ reg('petals', 'front', function (c) {
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Petal source', rig, cmds, { fill: sc.accent, alpha: 1 });
     c.graph.byId[src].attrs.hidden = true;
     var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Petals', rig, src, 'randomDistribution', {
-      'generator.count': Nn, 'generator.size': [W, Hh], 'generator.randomSeed': seed
+      'generator.count': Nn, 'generator.size': [W, Hh], 'generator.randomSeed': seed | 0
     });
     C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Petal scale', rig, 0.65, 1.35, seed, dup, 'shapeScale');
     C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Petal rotation', rig, -180, 180, seed + 1, dup, 'shapeRotation');
@@ -1220,7 +1220,7 @@ reg('rainStreaks', 'back', function (c) {
           { stroke: col, width: Math.max(1, [0.9, 1.2, 1.6][bi] * u), alpha: 1 });
         c.graph.byId[src].attrs.hidden = true;
         var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Rain layer ' + bi, c.parent, src, 'randomDistribution', {
-          'generator.count': 24, 'generator.size': [W, Hh], 'generator.randomSeed': seed + bi * 101
+          'generator.count': 24, 'generator.size': [W, Hh], 'generator.randomSeed': (seed + bi * 101) | 0
         });
         C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Rain length ' + bi, c.parent,
           0.8, 1.2, seed + bi, dup, 'shapeScale');
@@ -1267,7 +1267,7 @@ reg('snow', 'back', function (c) {
           G.ellipse(0, 0, Math.max(0.5, rad), Math.max(0.5, rad)), { fill: col, alpha: 1 });
         c.graph.byId[src].attrs.hidden = true;
         var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Snow layer ' + li, c.parent, src, 'randomDistribution', {
-          'generator.count': 24, 'generator.size': [W, Hh], 'generator.randomSeed': seed + li * 101
+          'generator.count': 24, 'generator.size': [W, Hh], 'generator.randomSeed': (seed + li * 101) | 0
         });
         C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Snow radius ' + li, c.parent,
           0.8, 1.2, seed + li, dup, 'shapeScale');
@@ -1343,12 +1343,12 @@ reg('bokeh', 'back', function (c) {
       { fill: cols[0], stroke: cols[0], width: 1.5, alpha: 1 });
     c.graph.byId[src].attrs.hidden = true;
     var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Bokeh', rig, src, 'randomDistribution', {
-      'generator.count': Nn, 'generator.size': [W, Hh], 'generator.randomSeed': seed
+      'generator.count': Nn, 'generator.size': [W, Hh], 'generator.randomSeed': seed | 0
     });
     C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Bokeh radius', rig, 0.45, 1.5, seed, dup, 'shapeScale');
     C.colorArray(c.graph, c.cut, c.cut.id + ' / Bokeh palette', rig, cols, dup, 'colors');
     C.oscillator(c.graph, c.cut, c.cut.id + ' / Bokeh twinkle', rig,
-      { frequency: 0.18, amplitude: 0.25, offset: 0.75 }, dup, 'shapeOpacity');
+      { frequency: 0.18, amplitude: 25, offset: 75 }, dup, 'shapeOpacity');
     C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
       var env = R.env(c, f);
       return { 'position.y': -env.ltb * Hh * 0.04, alpha: inE(env, 0.8) * outE(env) * dkMul };
@@ -1415,7 +1415,7 @@ reg('risingParticles', 'back', function (c) {
       G.ellipse(0, 0, 2.9 * u, 2.9 * u), { fill: col, alpha: 1 });
     c.graph.byId[src].attrs.hidden = true;
     var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Rising particles', rig, src, 'randomDistribution', {
-      'generator.count': Nn, 'generator.size': [W, Hh], 'generator.randomSeed': seed
+      'generator.count': Nn, 'generator.size': [W, Hh], 'generator.randomSeed': seed | 0
     });
     C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Rising particle scale', rig, 0.55, 1.45, seed, dup, 'shapeScale');
     C.oscillator(c.graph, c.cut, c.cut.id + ' / Rising particle sway', rig,
@@ -1467,7 +1467,7 @@ reg('twinkle', 'front', function (c) {
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Twinkle source', c.parent, pts, { fill: sc.fg, alpha: 1 });
     c.graph.byId[src].attrs.hidden = true;
     var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Twinkles', c.parent, src, 'randomDistribution', {
-      'generator.count': K, 'generator.size': [W * 0.9, Hh * 0.9], 'generator.randomSeed': seed
+      'generator.count': K, 'generator.size': [W * 0.9, Hh * 0.9], 'generator.randomSeed': seed | 0
     });
     C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Twinkle scale', c.parent, 0.55, 1.15, seed, dup, 'shapeScale');
     C.colorArray(c.graph, c.cut, c.cut.id + ' / Twinkle palette', c.parent, [sc.accent, sc.fg], dup, 'colors');

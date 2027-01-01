@@ -18,13 +18,9 @@ function reg(key, layerType, build, differences) {
   });
 }
 
-function useExperimentalNativeDecor(c) {
+function useNativeDecor(c) {
   var hp = c.options && c.options.hostProfile;
-  return !!(hp && hp.experimentalDecor === true && hp.duplicator !== false && hp.subMesh !== false);
-}
-
-function useDup(c) {
-  return !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
+  return !(hp && (hp.duplicator === false || hp.subMesh === false));
 }
 
 function acc(c) { return H.accCol(c.sc, c.sc.bg, false); }
@@ -75,7 +71,7 @@ reg('xmSettle', 'front', function (c) {
   var lev = []; for (var b0 = 0; b0 < nb; b0++) lev.push(0);
   var span = cl(((c.cut && c.cut.dur) || 2) * 0.32, 0.5, 2), cols = [sc.fg, acc(c), acc2(c)];
   var ids = [];
-  if (useDup(c) && N >= 4) {
+  if (useNativeDecor(c) && N >= 4) {
     /* Settling blocks as a random field over the stacking band; the source
        carries the fall+bounce, Stagger(shapeTimeOffset) the random start times
        (distribution order is already shuffled). Bin stacking and the exit
@@ -92,7 +88,7 @@ reg('xmSettle', 'front', function (c) {
       return { 'position.y': dy, alpha: 0.92 };
     });
     var settleDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xmSettle duplicator', c.parent, settleSrc, 'randomDistribution', {
-      'generator.count': N, 'generator.size': [xw, sz * 4], 'generator.randomSeed': s,
+      'generator.count': N, 'generator.size': [xw, sz * 4], 'generator.randomSeed': s | 0,
       position: H.toScene(c, xa + xw / 2, base - sz * 2)
     });
     C.stagger(c.graph, c.cut, c.cut.id + ' / xmSettle start delay', settleDup, 0, span * c.comp.fps, settleDup, 'shapeTimeOffset');
@@ -138,7 +134,7 @@ reg('xmSwarm', 'front', function (c) {
     return [x, bb.cy + (d >= 0 ? 1 : -1) * Math.sqrt(d * d + hy * hy)];
   }
   var dashL = 22 * u;
-  if (useDup(c) && M >= 4) {
+  if (useNativeDecor(c) && M >= 4) {
     /* Swarm dashes as a random field; Oscillator(shapePosition.x) replaces the
        streaming wrap, so dashes surge back and forth instead of looping past.
        Text-box avoidance and velocity rotation are dropped. */
@@ -146,7 +142,7 @@ reg('xmSwarm', 'front', function (c) {
       [['M', -dashL / 2, 0], ['L', dashL / 2, 0]], { stroke: sc.fg, width: Math.max(1, 3.6 * u), alpha: 1 });
     c.graph.byId[swarmSrc].attrs.hidden = true;
     var swarmDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xmSwarm duplicator', c.parent, swarmSrc, 'randomDistribution', {
-      'generator.count': M, 'generator.size': [W, Hh], 'generator.randomSeed': s
+      'generator.count': M, 'generator.size': [W, Hh], 'generator.randomSeed': s | 0
     });
     C.oscillator(c.graph, c.cut, c.cut.id + ' / xmSwarm surge', c.parent,
       { frequency: 0.08 * sp, amplitude: dir * W * 0.4 }, swarmDup, 'shapePosition.x');
@@ -235,7 +231,7 @@ reg('xmFuse', 'front', function (c) {
     var p = ptAt(q), scP = H.toScene(c, p[0], p[1]);
     return { 'position.x': scP[0], 'position.y': scP[1], alpha: ph.o };
   });
-  if (useExperimentalNativeDecor(c)) {
+  if (useNativeDecor(c)) {
     // Cavalry is y-up. The negative rotation span fans the copies clockwise.
     // This opt-in approximation uses even spacing, one paint and fixed ray lengths.
     var raySrc = C.shape(c.graph, c.cut, c.cut.id + ' / xmFuse ray source', c.parent,
@@ -309,7 +305,7 @@ reg('xmPendulum', 'front', function (c) {
   var wid = Math.min(Math.max(bb.w, 280 * u), W - m * 4), xa = cl(bb.cx - wid / 2, m * 2, W - m * 2 - wid), xb = xa + wid;
   var N = cl(Math.round(wid / (46 * u)), 5, 17), k0 = 8, Tc = 16 / spFactor(c);
   H.line(c, 'xmPendulum bar', [[xa, py], [xb, py]], sc.fg, 2.2 * u, 1);
-  if (useDup(c) && N >= 4) {
+  if (useNativeDecor(c) && N >= 4) {
     /* Pendulum wave: wire and bob rows as two linearDistributions sharing the
        same behaviours. Stagger(shapeScale) is the length gradient (longest
        first), Oscillator(shapeRotation) the swing, Stagger(shapeTimeOffset)
@@ -370,7 +366,7 @@ reg('xmFountain', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c), bb = H.decBB(c);
   var s = H.p(P, 'seed', c.cut.seed || 7), M = 28 + cl(H.p(P, 'n', 1) | 0, 1, 3) * 8, Tl = 1.25 / spFactor(c), Tf = Tl * 0.94;
   var ems = P.corner ? [0.12, 0.88] : [P.right ? 0.86 : 0.14], count = 0;
-  if (useDup(c) && M >= 4) {
+  if (useNativeDecor(c) && M >= 4) {
     /* Fountain droplets as a random column above each emitter; the source
        carries the life-cycle shrink/fade, Stagger(shapeTimeOffset) spreads the
        launch phases, Oscillator(shapePosition.y) is the rise/fall. */
@@ -386,7 +382,7 @@ reg('xmFountain', 'front', function (c) {
         return { 'scale.x': s0, 'scale.y': s0, alpha: cl(a * 8) };
       });
       var dropDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xmFountain duplicator ' + k, c.parent, dropSrc, 'randomDistribution', {
-        'generator.count': M, 'generator.size': [Math.min(W, Hh) * 0.22, Hh * 0.5], 'generator.randomSeed': s + k,
+        'generator.count': M, 'generator.size': [Math.min(W, Hh) * 0.22, Hh * 0.5], 'generator.randomSeed': (s + k) | 0,
         position: H.toScene(c, W * em, Hh * 0.72)
       });
       C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / xmFountain scale ' + k, c.parent, 0.7, 1.3, s + k, dropDup, 'shapeScale');
@@ -437,7 +433,7 @@ reg('xmDominoes', 'front', function (c) {
   var lenAll = Math.max(40 * u, xb - xa - h * 0.9), N = cl(Math.ceil(lenAll / (h * 0.66)) + 1, 4, 32), pitch = lenAll / (N - 1);
   var thMax = Math.min(Math.acos(cl(w / pitch, 0, 1)) * 0.985 / DEG, 86), rate = 15 * spFactor(c), Tf = (N + 3) / rate, T = 2 * Tf + 1.3;
   H.line(c, 'xmDominoes floor', [[xa, yb], [xb, yb]], sub(c), 1.4 * u, 0.7);
-  if (useDup(c) && N >= 4) {
+  if (useNativeDecor(c) && N >= 4) {
     /* Domino row as one linearDistribution; the source carries the fall cycle
        and Stagger(shapeTimeOffset) delays it domino by domino. The reset wave
        becomes a common fade on the duplicator. */
@@ -530,7 +526,7 @@ reg('xmConveyor', 'front', function (c) {
   var len = xb - xa, yT = bd.y + 58 * u, bt = 16 * u, cx = (xa + xb) / 2;
   var beltId = C.shape(c.graph, c.cut, c.cut.id + ' / xmConveyor belt', c.parent, H.roundRectCmds(cx - W / 2, c.comp.height / 2 - (yT + bt / 2), len, bt, bt / 2), { stroke: sc.fg, width: Math.max(1, 2.6 * u), alpha: 1 });
   var cnt = Math.ceil(len / spc) + 1, loop = cnt * spc, cols = [sc.fg, acc(c), acc2(c)];
-  if (useDup(c) && cnt >= 4) {
+  if (useNativeDecor(c) && cnt >= 4) {
     /* Conveyor items as one linearDistribution marching by one spacing and
        wrapping (items are interchangeable, so the loop is seamless). Mixed
        item shapes collapse to one rounded block; the fall-off at the end is
@@ -591,7 +587,7 @@ reg('xmStairs', 'front', function (c) {
   for (var hi = 0; hi < S && !stairsHit; hi++) for (var hj = 0; hj < S - hi; hj++) {
     if (H.hitBB(cellX(hj) + g / 2, cellY(hi) + g / 2, cellX(hj) + g / 2 + b, cellY(hi) + g / 2 + b, bb, 8 * u)) stairsHit = true;
   }
-  if (useDup(c) && S >= 4 && !stairsHit) {
+  if (useNativeDecor(c) && S >= 4 && !stairsHit) {
     /* Staircase rows as linearDistributions (row i has S-i blocks); diagonal
        accent is the last ColorArray entry of each row, drop-in delay is
        Stagger(shapeTimeOffset). Falls back when a block would hit the text. */
@@ -854,7 +850,7 @@ reg('xmScatter', 'front', function (c) {
   C.sample(c.graph, axId, c.cut.start, c.cut.end, function (f0) {
     var q = phaseOf(c, f0, true); return { alpha: q.ok ? q.o * ein(q.t, 0.45, 0, E.outCubic) : 0 };
   });
-  if (useDup(c) && M >= 4) {
+  if (useNativeDecor(c) && M >= 4) {
     /* Scatter points as a linearDistribution along the trend line in a rotated
        rig; pop-in order is Stagger(shapeTimeOffset). Per-point jitter off the
        trend and irregular x spacing are dropped. */
@@ -918,7 +914,7 @@ reg('xmBeatSteps', 'front', function (c) {
     ph.ok = ph.ok && ph.t > 0;
     return ph;
   }
-  if (useDup(c)) {
+  if (useNativeDecor(c)) {
     /* Step boxes as one linearDistribution; the lit step stays a single accent
        shape that hops along the row (past/future dimming is dropped). */
     var boxSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xmBeatStep box source', c.parent,
@@ -1237,7 +1233,7 @@ reg('xmWhirl', 'back', function (c) {
   var K = 11 + cl(H.p(P, 'n', 1) | 0, 1, 3) * 2, cx = P.corner ? W * (P.right ? 0.8 : 0.2) : W * 0.5, cy = P.corner ? Hh * (P.low ? 0.72 : 0.28) : Hh * 0.5;
   var dl = 8 * DEG, k2 = 1 / (Math.cos(dl) + Math.sin(dl)), hf = m * (P.corner ? 0.22 : 0.37) * (P.big ? 1.1 : 1) * Math.SQRT2;
   var dir = P.right ? 1 : -1, scP = H.toScene(c, cx, cy);
-  if (useDup(c) && K >= 4) {
+  if (useNativeDecor(c) && K >= 4) {
     /* Nested squares as one size-0 linearDistribution: Stagger(shapeScale) is
        the geometric size falloff, Stagger(shapeRotation) the per-ring twist
        (mean rate; the breathing term becomes duplicator rotation), and
