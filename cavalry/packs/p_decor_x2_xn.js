@@ -13,7 +13,7 @@ function reg(key, build) {
   });
 }
 
-function useNativeDecor(c) {
+function useNative(c) {
   var hp = c.options && c.options.hostProfile;
   return !(hp && (hp.duplicator === false || hp.subMesh === false));
 }
@@ -550,7 +550,7 @@ reg('xnLevelMeter', function (c) {
   for (var ch = 0; ch < 2; ch++) {
     var y = sp.y + ch * (shh + rg);
     H.addText(c, 'xnMeter ch ' + ch, ch ? 'R' : 'L', sp.x, y + shh / 2, fs, { role: 'mono', align: 'left', color: sc.fg });
-    if (useNativeDecor(c)) {
+    if (useNative(c)) {
       /* Meter segments as one linearDistribution per channel: hot-zone colour
          is a ColorArray, the level threshold becomes a Stagger(shapeOpacity)
          gradient whose overall brightness follows the channel level. */
@@ -680,7 +680,7 @@ reg('xnStars', function (c) {
   var P = c.preset.params || {}, sc = c.sc, u = H.decU(c), bb = H.decBB(c), seed = H.p(P, 'seed', c.cut.seed || 20);
   var Rr = 13 * u + 3 * u * cl(H.p(P, 'n', 1) | 0, 1, 3), gap = Rr * 2.35, fs = FS(c), rating = 3.5 + (R.hash(seed, 3) % 4) * 0.5;
   var nn = noNo(c), w = gap * 4 + Rr * 2 + (nn ? 0 : fs * 2.4), h = Rr * 2.1, sp = spot(c, bb, w, h, P, 20 * u), A = sp.ok ? 1 : 0.3, ac = acc(c);
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* Star row as one linearDistribution; filled/unfilled is a ColorArray
        (unfilled stars become solid sub instead of outline-only), pop-in order
        is Stagger(shapeTimeOffset). */
@@ -884,7 +884,7 @@ reg('xnKeycaps', function (c) {
     bases = bases.concat(H.roundRectCmds(bx + bw / 2 - c.comp.width / 2, c.comp.height / 2 - (sp.y + 5 * u + k / 2), bw, k, 5 * u));
   }
   C.shape(c.graph, c.cut, c.cut.id + ' / xnKeycap bases', c.parent, bases, { stroke: sub(c), width: lw, alpha: A * 0.6 });
-  if (useNativeDecor(c) && n >= 4) {
+  if (useNative(c) && n >= 4) {
     /* Letter caps as one linearDistribution (the wider RET cap and all labels
        stay individual); the sequential press is Stagger(shapeTimeOffset) on a
        source that carries the press dip. */

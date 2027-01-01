@@ -160,7 +160,7 @@ const old = audit && load(file => files.includes(file) ?
 const before = old && measure(old, true);
 const after = measure(current);
 const procedural = new Set(['stripes', 'dots', 'sparks', 'xlLadder', 'tyGlyphBody', 'hrDustBeam', 'wzUroko']);
-// Guard policy: every decor-pack conversion is native by default (useNativeDecor)
+// Guard policy: every decor-pack conversion is native by default (useNative)
 // and falls back only when the host profile disables duplicator/subMesh. Only the
 // requested pack (xlLadder, tyGlyphBody) still requires experimentalDecor opt-in.
 const defaultOn = new Set(['stripes', 'dots', 'sparks', 'hrDustBeam', 'wzUroko',

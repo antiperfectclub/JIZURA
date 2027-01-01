@@ -4,7 +4,7 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, TAU = H.TAU, DEG = H.DEG;
 
-function useNativeDecor(c) {
+function useNative(c) {
   var hp = c.options && c.options.hostProfile;
   return !(hp && (hp.duplicator === false || hp.subMesh === false));
 }
@@ -357,7 +357,7 @@ reg('hrDustBeam', 'src/11p_horror3.js', function (c) {
   var beamId = H.poly(c, 'hrDustBeam beam', polyPts, true, { fill: L, alpha: kBeam });
   C.sample(c.graph, beamId, c.cut.start, c.cut.end, function (f0) { return { alpha: kBeam * H.io(c, f0, 0.8) }; });
   var dustC = darkBg(c) ? L : sc.sub;
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     var rig = c.graph.add('null', c.cut.id + ' / hrDustBeam particles rig', c.parent, c.cut.start, c.cut.end, {
       position: H.toScene(c, x0 + sl / 2, Hh / 2)
     });
@@ -408,7 +408,7 @@ reg('hrDrips', 'src/11p_horror3.js', function (c) {
     return { 'scale.y': Math.max(0.02, E.outCubic(cl(env.lt / 0.4))), alpha: 0.9 * (1 - E.inCubic(env.pOut || 0)) };
   });
   var lim = Math.max(bandMax * 2, bb.y0 - u * 0.05);
-  if (useNativeDecor(c) && n >= 4) {
+  if (useNative(c) && n >= 4) {
     /* One combined stalk+drop source: scaling it from the top anchor moves the
        drop down exactly like the legacy pair. Random field replaces seeded x/L/w,
        Stagger(shapeTimeOffset) replaces per-drip delay; the bb length clamp and
@@ -572,7 +572,7 @@ reg('hzFootprints', 'src/11p_x2_horrorA.js', function (c) {
   var tx = cl(bb.cx + rs(s, 1, 2) * u * 0.1, W * 0.2, W * 0.8), ty = below ? Math.min(Hh * 0.93, bb.y1 + u * 0.1) : Math.max(Hh * 0.07, bb.y0 - u * 0.1);
   var D = Math.hypot(tx - sx, ty - sy), ang = Math.atan2(ty - sy, tx - sx), st = u * 0.1, nSteps = Math.min(14, Math.max(3, Math.floor(D / st)));
   var col = dimC(c, 0.34), fl = u * 0.042, n0 = c.graph.layers.length;
-  if (useNativeDecor(c) && nSteps >= 4) {
+  if (useNative(c) && nSteps >= 4) {
     /* Footprints along the sx,sy -> tx,ty line: one source in a rig rotated to the
        path direction + linearDistribution; Stagger(shapeTimeOffset) is the step
        cadence. Alternating lateral offset / rotation jitter are dropped. */
@@ -844,7 +844,7 @@ reg('hzCobweb', 'src/11p_x2_horrorA.js', function (c) {
     var len = R0 * (i === 0 || i === nR - 1 ? 1.12 : rr(0.8, 1.05, s, i, 2));
     ends.push([Math.cos(an) * dx, Math.sin(an) * dy, len]);
   }
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* Radial spokes: one spoke + linearDistribution(size 0) fanned by
        Stagger(shapeRotation) across the quadrant; Random(shapeScale) is the
        per-spoke length variation, Stagger(shapeTimeOffset) the sequential fade. */
@@ -942,7 +942,7 @@ reg('hzFilmDirt', 'src/11p_x2_horrorA.js', function (c) {
     })(i);
   }
   var nDust = 6 + (H.p(P, 'n', 1) | 0) * 3;
-  if (useNativeDecor(c) && nDust >= 4) {
+  if (useNative(c) && nDust >= 4) {
     /* Dust specks as a random field; Oscillator(shapeOpacity) replaces the
        per-speck blink. Hair strokes and the text-box exclusion are dropped. */
     var speckR = Math.max(0.8, u * 0.003);
@@ -994,7 +994,7 @@ reg('knSpeedTrail', 'src/11p_kinetic3.js', function (c) {
   var side = Math.abs(roomA - roomB) < u * 0.05 ? (P.right ? 1 : -1) : (roomB > roomA ? 1 : -1);
   var N = 8 + (H.p(P, 'n', 1) | 0) * 3, col = H.subCol(c.sc, c.sc.bg);
   var span = vert ? bb.w : bb.h, len = vert ? bb.h : bb.w, tight = Math.max(roomA, roomB) < u * 0.14;
-  if (useNativeDecor(c) && N >= 4 && !tight) {
+  if (useNative(c) && N >= 4 && !tight) {
     /* Speed lines in a row along the text edge: linearDistribution across the
        span, Random(shapeScale) for length, Stagger(shapeTimeOffset) for the
        per-line phase; the whole row drifts along the line direction. */
@@ -1053,7 +1053,7 @@ reg('knWordTicks', 'src/11p_kinetic3.js', function (c) {
   var segW = u * 0.06, segH = Math.max(4, u * 0.011), g = u * 0.014, tot = n * segW + (n - 1) * g;
   var below = bb.y1 + u * 0.08 < Hh * 0.93, y = below ? bb.y1 + u * 0.06 : bb.y0 - u * 0.06;
   var cx = cl(bb.cx, tot / 2 + W * 0.06, W * 0.94 - tot / 2), x0 = cx - tot / 2, ac = acc(c);
-  if (useNativeDecor(c) && n >= 4) {
+  if (useNative(c) && n >= 4) {
     /* Tick row as two linearDistributions (track + fill). The fill source grows
        from its left edge; Stagger(shapeTimeOffset) spreads the word times
        linearly. The current-tick height pulse is dropped. */
@@ -1142,7 +1142,7 @@ reg('kzImpactTicks', 'src/11p_x2_kineticA.js', function (c) {
         var q = tau / 0.5, e = E.outExpo(q);
         return { 'scale.x': Math.max(0.01, e), 'scale.y': Math.max(0.01, e), alpha: (1 - q) * o };
       });
-      if (useNativeDecor(c) && N0 >= 4) {
+      if (useNative(c) && N0 >= 4) {
         /* Impact fan: one tick offset from the origin, fanned by
            Stagger(shapeRotation); Random(shapeScale) is the length variation.
            Outward travel becomes growth from the fan centre. */
@@ -1193,7 +1193,7 @@ reg('kzBounceDot', 'src/11p_x2_kineticA.js', function (c) {
   var P = c.preset.params || {}, u = Math.min(c.comp.width, c.comp.height), bb = H.decBB(c);
   var ts = wordTimes(c), n = ts.length, A = axisOf(c, bb, P.low ? 1 : -1), col = acc(c), sb = sub(c);
   var r = u * 0.019, gap = u * 0.024, hopH = Math.min(u * 0.075, Math.max(u * 0.02, A.room - gap - r * 3));
-  if (useNativeDecor(c) && n >= 4) {
+  if (useNative(c) && n >= 4) {
     /* Landing markers as one linearDistribution along the axis; the pop-in
        delay is Stagger(shapeTimeOffset), first-marker accent is a ColorArray. */
     var hw0 = u * 0.016;
@@ -1464,7 +1464,7 @@ reg('kzChevronRun', 'src/11p_x2_kineticA.js', function (c) {
     [A.dirv[0] * sz * 0.6, -A.dirv[1] * sz * 0.6],
     [-A.dirv[0] * sz * 0.6 - A.nrm[0] * sz, -(-A.dirv[1] * sz * 0.6 - A.nrm[1] * sz)]
   ];
-  if (useNativeDecor(c) && M >= 4) {
+  if (useNative(c) && M >= 4) {
     /* Chevron row as one linearDistribution that marches by one pitch and wraps;
        the travelling hot chevron stays a single accent shape tracking the head. */
     var chSrc = C.shape(c.graph, c.cut, c.cut.id + ' / kzChevronRun source', c.parent,
@@ -2109,7 +2109,7 @@ reg('tzDotLeader', 'src/11p_x2_typoA.js', function (c) {
   y = cl(y, m, Hh - m);
   var pitch = Math.max(fs * 0.8, Math.abs(xb - xa) / 36), cnt = Math.min(36, Math.max(1, Math.floor(Math.abs(xb - xa) / pitch)));
   var r = Math.max(1.3 * u, fs * 0.08);
-  if (useNativeDecor(c) && cnt >= 4) {
+  if (useNative(c) && cnt >= 4) {
     /* Dot leader as one linearDistribution; the cubic reveal becomes a linear
        Stagger(shapeTimeOffset) from the text end towards the numeral. */
     var dotSrc = C.shape(c.graph, c.cut, c.cut.id + ' / tzDotLeader source', c.parent,
@@ -2411,7 +2411,7 @@ reg('wzUroko', 'src/11p_x2_waA.js', function (c) {
   var cCol = P.accent ? acc(c) : c.sc.fg, ac = P.accent ? c.sc.fg : acc(c), s0 = wzStartT(c), mo = H.motionAmt(c);
   for (var r = 0; r < rows; r++) {
     var cnt = n - (r % 2), yb = low ? bb.y1 + g0 + (r + 1) * th : bb.y0 - g0 - r * th, col = r % 2 ? ac : cCol;
-    if (useNativeDecor(c) && cnt >= 5) {
+    if (useNative(c) && cnt >= 5) {
       /* 1 triangle + linearDistribution + a shapeTimeOffset Stagger replace the row loop.
          The back-ease reveal keeps its per-instance 0.022 s delay through the Stagger; the
          old per-index shimmer phase (-0.5 index) becomes one shared row phase, and the

@@ -4,7 +4,7 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, TAU = H.TAU, DEG = H.DEG;
 
-function useNativeDecor(c) {
+function useNative(c) {
   var hp = c.options && c.options.hostProfile;
   return !(hp && (hp.duplicator === false || hp.subMesh === false));
 }
@@ -137,7 +137,7 @@ reg('seigaiha', 'back', function (c) {
   var r = cl(Math.min(W, Hh) * 0.05, 34 * u, 60 * u), sx = P.right ? 1 : -1, sy = P.low ? 1 : -1;
   var pw = W * R.rr(0.42, 0.62, seed, 1), ph = Hh * R.rr(0.45, 0.65, seed, 2);
   var y0 = sy > 0 ? Hh - ph : 0, x0 = sx > 0 ? W - pw : 0, rows = Math.min(12, Math.ceil(ph / (r / 2)) + 1), cols = Math.min(14, Math.ceil(pw / (2 * r)) + 1);
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* One 4-arc scale source + two interleaved grid Duplicators (even/odd rows
        offset by r) replace the rows*cols*4 packed arc path. */
     var colN = P.accent ? acc(c) : sc.sub, alN = (P.accent ? 0.45 : 0.4) * (dark(c) ? 1 : 0.8);
@@ -219,7 +219,7 @@ reg('hanabi', 'front', function (c) {
       var Rr = cl(Math.min(regR.w * 0.5, regR.h) * 0.5, 44 * u, 190 * u) * (0.75 + 0.3 * R.random(seed, idx, 3));
       var x = regR.x + Rr * 0.9 + Math.max(0, regR.w - Rr * 1.8) * R.random(seed, idx, 1);
       var y = regR.y + Rr * 0.8 + Math.max(0, regR.h - Rr * 1.7) * R.random(seed, idx, 2);
-      if (useNativeDecor(c)) {
+      if (useNative(c)) {
         /* One ray + linearDistribution (size 0) + rotation Stagger + Random
            shapeScale replaces the 24-segment packed burst path. */
         var raySrc = C.shape(c.graph, c.cut, c.cut.id + ' / Hanabi ray source ' + idx, c.parent,
@@ -343,7 +343,7 @@ reg('sensu', 'front', function (c) {
   var rig = c.graph.add('null', c.cut.id + ' / Sensu rig', c.parent, c.cut.start, c.cut.end, { position: H.toScene(c, px, py) });
   var leafPts = outer.concat(inner.slice().reverse()).map(function (pt, idx) { return [idx ? 'L' : 'M', pt[0], -pt[1]]; }).concat([['Z']]);
   C.shape(c.graph, c.cut, c.cut.id + ' / Sensu leaf', rig, leafPts, { fill: acc(c), alpha: 0.15 * a0 });
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* One rib + linearDistribution (size 0) + rotation Stagger across the
        140-degree fan replaces the 15-segment packed rib path. */
     var ribSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Sensu rib source', rig,
@@ -406,7 +406,7 @@ reg('momiji', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c), bb = H.decBB(c);
   var seed = H.p(P, 'seed', c.cut.seed || 43), Nn = 4 + (H.p(P, 'n', 1) | 0) + (P.big ? 1 : 0);
   var ac = acc(c), cols = [ac, H.mixHex(ac, sc.fg, 0.3), H.mixHex(ac, sc.bg, 0.3)];
-  var useNative = useNativeDecor(c);
+  var useNative = useNative(c);
   // The native rig uses eight nodes, so only larger leaf counts reduce layers.
   if (useNative && Nn >= 9) {
     var L = 54 * u, leafCmds = MAPLE.map(function (pt, j) { return [j ? 'L' : 'M', pt[0] * L, -pt[1] * L]; }).concat([['Z']]);
@@ -451,7 +451,7 @@ reg('namiGashira', 'front', function (c) {
   var room = Hh - m * 0.6 - (bb.y1 + 26 * u); if (room < 34 * u) return { skip: true };
   var h = Math.min(Math.min(W, Hh) * 0.085, room * 0.72), w = h * 2.3, yb = Hh - m * 0.6;
   var n = Math.ceil(W / w) + 2;
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* One crest + linearDistribution row replaces the packed crest path;
        per-crest height variation is averaged to h. */
     var countN = n + 1, cxN = (n - 3) * w / 2;
@@ -522,7 +522,7 @@ reg('hexGrid', 'front', function (c) {
     if (R.random(seed, i, j, 4) < 0.28) lits.push(hx.map(function (pt) { return [mix(cx, pt[0], 0.62), mix(cy, pt[1], 0.62)]; }));
   }
   var oid, lid;
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* One hexagon + two interleaved grid Duplicators (odd columns offset by
        dy/2) replace the packed outline path; lit cells stay a packed path. */
     var rigH = c.graph.add('null', c.cut.id + ' / HexGrid rig', c.parent, c.cut.start, c.cut.end, {});
@@ -570,7 +570,7 @@ reg('spectrumRing', 'front', function (c) {
   }
   var rig = c.graph.add('null', c.cut.id + ' / SpecRing rig', c.parent, c.cut.start, c.cut.end, { position: H.toScene(c, sp.cx, sp.cy) });
   var bid, hid = null;
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* One bar + linearDistribution (size 0) + rotation Stagger + Random
        shapeScale + Color Array (hot bars keep their index) replace the two
        packed bar paths. */
@@ -600,7 +600,7 @@ reg('spectrumRing', 'front', function (c) {
     var env = R.env(c, f), s = 0.85 + 0.25 * Math.sin(env.ltb * 7);
     return { rotation: -(env.ltb * 6), 'scale.x': s, 'scale.y': s };
   });
-  if (hid || !useNativeDecor(c)) [bid, hid].forEach(function (id, ix) { if (id) C.sample(c.graph, id, c.cut.start, c.cut.end, function (f) { return { alpha: (ix ? 1 : 0.85) * a0 * outE(R.env(c, f)) }; }); });
+  if (hid || !useNative(c)) [bid, hid].forEach(function (id, ix) { if (id) C.sample(c.graph, id, c.cut.start, c.cut.end, function (f) { return { alpha: (ix ? 1 : 0.85) * a0 * outE(R.env(c, f)) }; }); });
   var fs = R0 * 0.42;
   H.addText(c, 'SpecRing num', pad2(((c.cut.line != null ? c.cut.line : 0) | 0) + 1), sp.cx, sp.cy - fs * 0.1, fs, { role: 'mono', align: 'center', color: sc.fg });
   H.addText(c, 'SpecRing Hz', 'Hz', sp.cx, sp.cy + fs * 0.75, fs * 0.42, { role: 'mono', align: 'center', color: sc.sub });
@@ -636,7 +636,7 @@ reg('spinner', 'front', function (c) {
   var cx = left ? sp.x + Rr : sp.x + w - Rr, cy = sp.cy, lw = Math.max(1.4, 2.2 * u);
   var rig = c.graph.add('null', c.cut.id + ' / Spinner rig', c.parent, c.cut.start, c.cut.end, { position: H.toScene(c, cx, cy) });
   C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) { return { rotation: -(R.env(c, f).ltb * 280) }; });
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* One blade + linearDistribution (size 0) + rotation Stagger replaces
        the 12-segment packed blade path; the rig still spins. */
     var bladeSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Spinner blade source', rig,
@@ -677,7 +677,7 @@ reg('headingTape', 'front', function (c) {
   var fs = FS(c) * 0.85, gap = 22 * u, ht = fs * 1.4 + 34 * u, above = !P.low;
   var yT = above ? Math.max(m * 0.6, bb.y0 - gap - ht) : bb.y1 + gap;
   var Wt = Math.min(W * 0.56, 620 * u, W - 2 * m), cx = cl(bb.cx, m + Wt / 2, W - m - Wt / 2), base = yT + fs * 1.4 + 14 * u;
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* One tick + three interleaved linearDistribution series (major ticks
        scaled 2x in y by a constant Stagger) replace the 21-tick packed path. */
     var tickSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Heading tick source', c.parent,
@@ -803,7 +803,7 @@ reg('swatches', 'front', function (c) {
   var sp = spot(c, bb, cols.length * (sq + g) + sq * 1.4, sq * 1.7 + fs * 3.4, P, 24 * u), a0 = sp.ok ? 1 : 0.35;
   var x0 = sp.x, y0 = sp.y + fs * 1.6;
   H.addText(c, 'Swatch hdr', 'COLOR BAR  ' + pad2(cols.length), x0, sp.y + fs * 0.6, fs, { role: 'mono', align: 'left', color: sc.sub });
-  if (useNativeDecor(c) && cols.length >= 4) {
+  if (useNative(c) && cols.length >= 4) {
     /* One square + two linearDistribution rows (main + tint scaled 0.7 in y)
        with Color Arrays and a shapeTimeOffset Stagger replace the per-swatch
        rect loop; text tags stay per-column. */
@@ -852,7 +852,7 @@ reg('ruledLines', 'back', function (c) {
   var y0 = s * 1.6, rows = Math.min(28, Math.floor((Hh - y0) / s)), list = [];
   for (var i = 0; i <= rows; i++) list.push([0, y0 + i * s, W, y0 + i * s]);
   var mx = P.right ? W * 0.91 : W * 0.09, mid = H.line(c, 'Ruled margin', [[mx, 0], [mx, Hh]], acc(c), lw, 0.55);
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* One rule + vertical linearDistribution replaces the packed rule path. */
     var ruleSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Ruled line source', c.parent,
       [['M', -W / 2, 0], ['L', W / 2, 0]], { stroke: sc.sub, width: lw, alpha: 1 });
@@ -1019,7 +1019,7 @@ reg('starField', 'back', function (c) {
   var col = dark(c) ? sc.fg : sc.sub, dkMul = dark(c) ? 1 : 0.7, seed = H.p(P, 'seed', c.cut.seed || 79);
   for (var lvl = 0; lvl < 3; lvl++) {
     (function (li) {
-      if (useNativeDecor(c)) {
+      if (useNative(c)) {
         /* One star + randomDistribution + Oscillator twinkle per depth tier
            replaces the 32-dot packed path (positions are a random field,
            not the seeded legacy coordinates). */
@@ -1071,7 +1071,7 @@ reg('moonPhases', 'front', function (c) {
       lits.push(pts);
     }
   }
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* One ring + linearDistribution row replaces the packed outline path;
        the per-phase lit shapes stay packed (each phase differs). */
     var ringSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Moon ring source', c.parent,
@@ -1102,7 +1102,7 @@ reg('sunRays', 'back', function (c) {
     polys.push([[0, 0], [Math.cos(a0) * Rr, -Math.sin(a0) * Rr], [Math.cos(a1) * Rr, -Math.sin(a1) * Rr]]);
   }
   var al = (P.accent ? 0.1 : (dark(c) ? 0.45 : 0.6));
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* One wedge + linearDistribution (size 0) + rotation Stagger spanning a
        full turn replaces the packed wedge path. */
     var a1N = TAU / Nn * 0.5;
@@ -1139,7 +1139,7 @@ reg('rainRipples', 'back', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c);
   var col = dark(c) ? sc.fg : sc.sub, kCol = dark(c) ? 0.55 : 0.6, seed = H.p(P, 'seed', c.cut.seed || 83);
   var Nn = 8 + (H.p(P, 'n', 0) | 0) * 2;
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     var rig = c.graph.add('null', c.cut.id + ' / Rain ripples rig', c.parent, c.cut.start, c.cut.end, {});
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Rain ripple source', rig,
       G.ellipse(0, 0, 1, 0.28), { stroke: col, width: Math.max(1, 1.1 * u), alpha: 1 });
@@ -1175,7 +1175,7 @@ reg('rainRipples', 'back', function (c) {
 reg('bubbles', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c), m = H.decMG(c), bb = H.decBB(c);
   var Nn = Math.min(12, 7 + (H.p(P, 'n', 0) | 0) * 2), seed = H.p(P, 'seed', c.cut.seed || 89);
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     var rig = c.graph.add('null', c.cut.id + ' / Bubbles rig', c.parent, c.cut.start, c.cut.end, {});
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Bubble source', rig,
       G.ellipse(0, 0, 27 * u, 27 * u), { stroke: sc.fg, width: Math.max(1, 1.2 * u), alpha: 1 });
@@ -1235,7 +1235,7 @@ reg('dandelion', 'front', function (c) {
     var an = (-90 + (k - 4) * 18) * DEG;
     cmds.push(['M', 0, 24 * u], ['L', Math.cos(an) * 16 * u, 24 * u - Math.sin(an) * 12 * u]);
   }
-  var useNative = useNativeDecor(c);
+  var useNative = useNative(c);
   if (useNative && Nn >= 5) {
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Dandelion source', c.parent, cmds, {
       stroke: sc.fg, width: Math.max(1, 0.9 * u), alpha: 0.75
@@ -1272,7 +1272,7 @@ reg('dandelion', 'front', function (c) {
 reg('fireflies', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c), m = H.decMG(c), bb = H.decBB(c);
   var col = acc(c), Nn = Math.min(12, 8 + (H.p(P, 'n', 0) | 0) * 2), seed = H.p(P, 'seed', c.cut.seed || 103);
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     var rig = c.graph.add('null', c.cut.id + ' / Fireflies rig', c.parent, c.cut.start, c.cut.end, {});
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Firefly source', rig,
       G.ellipse(0, 0, 4 * u, 4 * u), { fill: col, alpha: 1 });
@@ -1359,7 +1359,7 @@ reg('polkaPatch', 'front', function (c) {
   var cols = 6 + (H.p(P, 'n', 0) | 0), rows = 3 + ((H.p(P, 'v', 0) | 0) % 2), s = cl(Math.min(W, Hh) * 0.03, 20 * u, 36 * u);
   var sp = spot(c, bb, (cols - 0.5) * s, (rows - 1) * s * 0.87 + s, P, 24 * u), a0 = sp.ok ? 1 : 0.35, dots = [];
   for (var j = 0; j < rows; j++) for (var i = 0; i < cols; i++) dots.push([sp.x + s * 0.5 + i * s + (j % 2 ? s * 0.5 : 0), sp.y + s * 0.5 + j * s * 0.87, s * 0.32]);
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* One dot + two interleaved grid Duplicators (odd rows offset by s/2)
        replace the packed dot path. */
     var rigP = c.graph.add('null', c.cut.id + ' / PolkaPatch rig', c.parent, c.cut.start, c.cut.end, {});
@@ -1483,7 +1483,7 @@ reg('tally', 'front', function (c) {
   var nC = 2 + ((H.p(P, 'n', 0) | 0) % 2), S = cl(Math.min(W, Hh) * 0.064, 40 * u, 76 * u), gp = S * 0.3, fs = FS(c) * 1.05;
   var sp = spot(c, bb, nC * S + (nC - 1) * gp + fs * 3.2, S * 1.1, P, 24 * u), a0 = sp.ok ? 1 : 0.35;
   var col = P.accent ? acc(c) : sc.fg, lw = Math.max(1.6, 3 * u);
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* One whole tally character (5 strokes in one source) + linearDistribution
        + shapeTimeOffset Stagger replaces the per-stroke layer loop; strokes
        reveal as a character instead of one by one. */
@@ -1681,7 +1681,7 @@ reg('volumeBars', 'front', function (c) {
   var sp = spot(c, bb, S * 1.9 + nB * (bwid + gap), S * 1.8 + fs * 1.6, P, 22 * u), a0 = sp.ok ? 1 : 0.35;
   var x0 = sp.x, yb = sp.y + S * 1.6, cy = yb - S * 0.55;
   H.poly(c, 'Vol speaker', [[x0, cy - S * 0.2], [x0 + S * 0.25, cy - S * 0.2], [x0 + S * 0.6, cy - S * 0.48], [x0 + S * 0.6, cy + S * 0.48], [x0 + S * 0.25, cy + S * 0.2], [x0, cy + S * 0.2]], true, { fill: sc.fg, alpha: a0 });
-  var useNative = useNativeDecor(c);
+  var useNative = useNative(c);
   if (useNative && nB >= 5) {
     var xStart = x0 + S * 1.5 + bwid / 2, barY = yb - S * 0.95;
     var rig = c.graph.add('null', c.cut.id + ' / Volume bars rig', c.parent, c.cut.start, c.cut.end, {
@@ -1712,7 +1712,7 @@ reg('musicNotes', 'front', function (c) {
   var Nn = Math.min(8, 5 + (H.p(P, 'n', 0) | 0) * 2), S = cl(Math.min(W, Hh) * 0.036, 24 * u, 44 * u), pad = 26 * u + bb.h * 0.15;
   var X0 = bb.x0 - pad, X1 = bb.x1 + pad, Y0 = bb.y0 - pad, Y1 = bb.y1 + pad, per = 2 * (X1 - X0 + Y1 - Y0);
   var cols = [sc.fg, acc(c), acc2(c)], seed = H.p(P, 'seed', c.cut.seed || 113);
-  if (useNativeDecor(c) && Nn >= 8) {
+  if (useNative(c) && Nn >= 8) {
     var noteSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Music note source', c.parent,
       G.ellipse(0, 0, S * 0.28, S * 0.2).concat([['M', S * 0.24, 0], ['L', S * 0.24, S * 0.9]]),
       { fill: cols[0], stroke: cols[0], width: Math.max(1.2, S * 0.08), alpha: 0.9 });

@@ -36,7 +36,7 @@ const expectedPerFile = {
   'cavalry/packs/p_decor_core2.js': 55,
   'cavalry/packs/p_decor_x2_xl.js': 29
 };
-/* Recipes with default-on useNativeDecor paths (11 pre-88db9ea + 20 from 88db9ea). */
+/* Recipes with default-on useNative paths (11 pre-88db9ea + 20 from 88db9ea). */
 const NEW_NATIVE = new Set([
   'seigaiha', 'hanabi', 'sensu', 'namiGashira', 'hexGrid', 'spectrumRing', 'spinner',
   'headingTape', 'swatches', 'ruledLines', 'starField', 'moonPhases', 'sunRays',

@@ -4,7 +4,7 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, TAU = H.TAU, DEG = H.DEG;
 
-function useNativeDecor(c) {
+function useNative(c) {
   var hp = c.options && c.options.hostProfile;
   return !(hp && (hp.duplicator === false || hp.subMesh === false));
 }
@@ -197,7 +197,7 @@ reg('xlHopCorners', function (c) {
       })(k, j);
     }
   }
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* Corner dots are a plain 2x2 grid; the sequential idx*0.05 reveal becomes a
        shapeTimeOffset stagger. The corner brackets above stay baked: only one or two
        are lit at a time and the lit corner cycles, which no stagger expresses. */
@@ -364,7 +364,7 @@ reg('xlTransformBox', function (c) {
   var hs = 6 * u;
   var handles = [[f.x0, f.y0], [f.cx, f.y0], [f.x1, f.y0], [f.x1, f.cy], [f.x1, f.y1], [f.cx, f.y1], [f.x0, f.y1], [f.x0, f.cy]];
   var hIds = [];
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     var hSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xlHandle source', c.parent,
       G.rect(-hs, -hs, hs * 2, hs * 2),
       { fill: sc.bg, stroke: sc.fg, width: Math.max(0.8, 1.5 * u), alpha: 1 });
@@ -527,7 +527,7 @@ reg('xlNestBracket', function (c) {
 reg('xlRepeatBars', function (c) {
   var P = c.preset.params || {}, bb = H.decBB(c), u = H.decU(c);
   var ax = axesOf(c, bb), col = colOf(c, P), mid = (ax.C0 + ax.C1) / 2, sp = ax.C1 - ax.C0, hh = sp / 2 + 8 * u, m = H.decMG(c) * 0.3;
-  var nativeDots = useNativeDecor(c);
+  var nativeDots = useNative(c);
   if (nativeDots) {
     var dotPts = [];
     [-1, 1].forEach(function (sd) {
@@ -642,7 +642,7 @@ reg('xlDoubleRule', function (c) {
       };
     });
   });
-  if (v === 2 && useNativeDecor(c)) {
+  if (v === 2 && useNative(c)) {
     var r = 5 * u, diamondSrc = C.shape(c.graph, c.cut, c.cut.id + ' / xlDouble diamond source', c.parent,
       [['M', -r, 0], ['L', 0, r], ['L', r, 0], ['L', 0, -r], ['Z']],
       { fill: acc(c), alpha: 1 });
@@ -778,7 +778,7 @@ reg('xlWingLines', function (c) {
   var P = c.preset.params || {}, bb = H.decBB(c), u = H.decU(c);
   var ax = axesOf(c, bb), col = colOf(c, P), m = H.decMG(c) * 0.5, mid = (ax.C0 + ax.C1) / 2, sp = ax.C1 - ax.C0, len = ax.L1 - ax.L0;
   var K = 5, gc = cl(sp / 6, 9 * u, 22 * u), sym = (H.p(P, 'v', 0) | 0) % 2 === 1;
-  var count = 0, useNative = useNativeDecor(c);
+  var count = 0, useNative = useNative(c);
   [-1, 1].forEach(function (sd) {
     var base = (sd < 0 ? ax.L0 : ax.L1) + sd * 16 * u, room = sd < 0 ? base - m : ax.AM - m - base;
     var Lm = Math.min(room, len * 0.25 + 70 * u, 260 * u); if (Lm < 22 * u) return;
@@ -839,7 +839,7 @@ reg('xlCaliper', function (c) {
   var xs = [];
   for (var i = 0, x = xa; x < X1 - 2 * u && i < 120; i++, x += 11 * u) xs.push(x);
   var tickIds = [];
-  if (useNativeDecor(c) && xs.length >= 4) {
+  if (useNative(c) && xs.length >= 4) {
     /* Ruler ticks are a uniform linear row. Two distributions reproduce the major/minor
        tiers exactly: a 6u tick at every position, with a 12u tick overlaid every fifth
        position (same origin/stroke, so the shorter tick underneath is fully covered). */
@@ -920,7 +920,7 @@ reg('xlProtractor', function (c) {
   var baseId = H.line(c, 'xlProtractor base', [baseA, baseB], sc.fg, 1.8 * u, 1);
   var arcId = H.poly(c, 'xlProtractor arc', arc, false, { stroke: sc.fg, width: Math.max(1, 2.2 * u), alpha: 1 });
   var tickIds = [];
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* 37 radial ticks = one tick shape at size-0 linearDistribution plus a shapeRotation
        stagger sweeping the half circle (scene rotation is CCW, hence the sign flip for
        horizontal text). The 6/10/17 length tiers are three overlaid distributions
@@ -999,7 +999,7 @@ reg('xlAngleMark', function (c) {
   var A = ray(0, len), B = ray(th, len), ra = len * 0.42, arc = [];
   for (var i = 0; i <= 14; i++) arc.push(ray(th * i / 14, ra));
   var baseId;
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* Dashed baseline is a uniform dash row along the ray. The final dash is no longer
        truncated at len, so it may overshoot the ray end by under 8u. */
     var dashCount = Math.ceil(len / (14 * u));
@@ -1323,7 +1323,7 @@ reg('xlCutLine', function (c) {
   var ax = axesOf(c, bb), b = sideBand(c, ax, 56 * u, !!P.low, 16 * u + (ax.C1 - ax.C0) * 0.08), rev = !!P.right;
   function X(a) { return rev ? ax.AM - a : a; }
   var step = 23 * u, dashId;
-  if (useNativeDecor(c)) {
+  if (useNative(c)) {
     /* Cut dashes are a uniform row along the band axis (40+ dashes at any comp size).
        The final dash is no longer truncated at 0.88*AM, overshooting by under 14u. */
     var aFirst = ax.AM * 0.03, dashCount = Math.ceil((ax.AM * 0.88 - aFirst) / step);

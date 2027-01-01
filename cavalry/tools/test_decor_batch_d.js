@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '../..');
 const files = ['m', 'n'].map(suffix => 'cavalry/packs/p_decor_x2_x' + suffix + '.js');
-// Guard policy: every decor-pack conversion is native by default (useNativeDecor)
+// Guard policy: every decor-pack conversion is native by default (useNative)
 // and falls back only when the host profile disables duplicator/subMesh.
 const defaultOn = new Set(['xmFuse', 'xmSettle', 'xmSwarm', 'xmPendulum', 'xmFountain', 'xmDominoes',
   'xmConveyor', 'xmStairs', 'xmScatter', 'xmBeatSteps', 'xmWhirl',
