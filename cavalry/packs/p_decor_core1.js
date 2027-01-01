@@ -4,9 +4,9 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, TAU = H.TAU, DEG = H.DEG;
 
-function useExperimentalNativeDecor(c) {
+function useNativeDecor(c) {
   var hp = c.options && c.options.hostProfile;
-  return !!(hp && hp.experimentalDecor === true && hp.duplicator !== false && hp.subMesh !== false);
+  return !(hp && (hp.duplicator === false || hp.subMesh === false));
 }
 
 function reg(key, layerType, build) {
@@ -163,7 +163,14 @@ reg('reticle', 'front', function (c) {
     var s = (2.1 - 1.1 * lock) * (1 + 0.25 * E.inCubic(env.pOut));
     return { 'scale.x': s, 'scale.y': s, rotation: -((1 - lock) * 140 + env.ltb * 16 + rotOff) };
   });
-  if (useExperimentalNativeDecor(c)) {
+  function sampleArcs(f) {
+    var env = R.env(c, f);
+    env.step = f - c.cut.origin;
+    var lock = E.outExpo(cl(env.lt / 0.6));
+    var on = lock > 0.97 || env.step % 2 === 0;
+    return { alpha: cl(env.lt / 0.12) * outE(env) * (on ? 1 : 0.5) };
+  }
+  if (useNativeDecor(c)) {
     var arcCmds = [];
     for (var k = 0; k < 4; k++) {
       H.arcPts(0, 0, Rr, k * 90 - 28, k * 90 + 28, 12).forEach(function (pt, idx) {
@@ -171,20 +178,12 @@ reg('reticle', 'front', function (c) {
       });
     }
     var arcId = C.shape(c.graph, c.cut, c.cut.id + ' / Reticle arcs', rig, arcCmds, { stroke: sc.fg, width: lw, alpha: 1 });
-    C.sample(c.graph, arcId, c.cut.start, c.cut.end, function (f) {
-      var env = R.env(c, f), lock = E.outExpo(cl(env.lt / 0.6));
-      var on = lock > 0.97 || env.step % 2 === 0;
-      return { alpha: cl(env.lt / 0.12) * outE(env) * (on ? 1 : 0.5) };
-    });
+    C.sample(c.graph, arcId, c.cut.start, c.cut.end, sampleArcs);
   } else {
     for (var k = 0; k < 4; k++) {
       var pts = H.arcPts(0, 0, Rr, k * 90 - 28, k * 90 + 28, 12).map(function (pt, idx) { return [idx ? 'L' : 'M', pt[0], -pt[1]]; });
       var aid = C.shape(c.graph, c.cut, c.cut.id + ' / Reticle arc ' + k, rig, pts, { stroke: sc.fg, width: lw, alpha: 1 });
-      C.sample(c.graph, aid, c.cut.start, c.cut.end, function (f) {
-        var env = R.env(c, f), lock = E.outExpo(cl(env.lt / 0.6));
-        var on = lock > 0.97 || env.step % 2 === 0;
-        return { alpha: cl(env.lt / 0.12) * outE(env) * (on ? 1 : 0.5) };
-      });
+      C.sample(c.graph, aid, c.cut.start, c.cut.end, sampleArcs);
     }
   }
   var ringPts = H.arcPts(0, 0, Rr * 0.62, 0, 360, 28).map(function (pt, idx) { return [idx ? 'L' : 'M', pt[0], -pt[1]]; });
@@ -254,7 +253,7 @@ reg('radar', 'front', function (c) {
     var env = R.env(c, f);
     return { rotation: -((env.ltb * 150 + r0 * 360) % 360) };
   });
-  if (useExperimentalNativeDecor(c)) {
+  if (useNativeDecor(c)) {
     var lead = C.shape(c.graph, c.cut, c.cut.id + ' / Sweep ray lead', swRig,
       [['M', 0, 0], ['L', Rr, 0]], { stroke: sc.accent, width: 1.6 * lw, alpha: baseA * 0.95 });
     C.sample(c.graph, lead, c.cut.start, c.cut.end, function (f) { return { alpha: baseA * 0.95 * outE(R.env(c, f)) }; });
@@ -283,7 +282,7 @@ reg('radar', 'front', function (c) {
     }
   }
   var nB = 3 + (H.p(P, 'n', 2) | 0);
-  if (useExperimentalNativeDecor(c) && nB >= 4) {
+  if (useNativeDecor(c) && nB >= 4) {
     var blipSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Radar blip source', rig,
       G.ellipse(0, 0, 3.6 * u, 3.6 * u), { fill: sc.fg, alpha: 1 });
     c.graph.byId[blipSrc].attrs.hidden = true;
@@ -920,7 +919,7 @@ reg('confetti', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c), bb = H.decBB(c);
   var seed = H.p(P, 'seed', c.cut.seed || 83), Nn = Math.min(28, 16 + (H.p(P, 'n', 1) | 0) * 4);
   var cols = [sc.accent, sc.accent2 || sc.fg, sc.fg, sc.sub], span = Hh + 80 * u;
-  if (useExperimentalNativeDecor(c)) {
+  if (useNativeDecor(c)) {
     var rig = c.graph.add('null', c.cut.id + ' / Confetti rig', c.parent, c.cut.start, c.cut.end, {});
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Confetti source', rig,
       G.rect(-8 * u, -5 * u, 16 * u, 10 * u), { fill: cols[0], alpha: 1 });
@@ -961,7 +960,7 @@ reg('petals', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c), bb = H.decBB(c);
   var seed = H.p(P, 'seed', c.cut.seed || 89), Nn = Math.min(20, 10 + (H.p(P, 'n', 1) | 0) * 4), dir = P.right ? 1 : -1;
   var altCol = dark(c) ? sc.fg : sc.sub;
-  if (useExperimentalNativeDecor(c)) {
+  if (useNativeDecor(c)) {
     var rig = c.graph.add('null', c.cut.id + ' / Petals rig', c.parent, c.cut.start, c.cut.end, {});
     var cmds = PETAL.map(function (pt, j) { return [j ? 'L' : 'M', pt[0] * 24 * u, -pt[1] * 24 * u]; }).concat([['Z']]);
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Petal source', rig, cmds, { fill: sc.accent, alpha: 1 });
@@ -1073,7 +1072,7 @@ reg('bokeh', 'back', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc;
   var seed = H.p(P, 'seed', c.cut.seed || 113), Nn = Math.min(14, 8 + (H.p(P, 'n', 1) | 0) * 3), hex = (H.p(P, 'v', 0) | 0) % 2 === 1;
   var M = Math.min(W, Hh), cols = [sc.accent, sc.accent2 || sc.fg, sc.fg], dkMul = dark(c) ? 1 : 0.55;
-  if (useExperimentalNativeDecor(c)) {
+  if (useNativeDecor(c)) {
     var rig = c.graph.add('null', c.cut.id + ' / Bokeh rig', c.parent, c.cut.start, c.cut.end, {});
     var rBase = M * 0.085;
     var srcCmds = hex ? (function () {
@@ -1155,7 +1154,7 @@ reg('risingParticles', 'back', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c);
   var seed = H.p(P, 'seed', c.cut.seed || 131), Nn = Math.min(28, 18 + (H.p(P, 'n', 1) | 0) * 5);
   var col = (P.accent || (H.p(P, 'v', 0) | 0) % 3 === 1) ? sc.accent : (dark(c) ? sc.fg : sc.sub), span = Hh + 120 * u;
-  if (useExperimentalNativeDecor(c)) {
+  if (useNativeDecor(c)) {
     var rig = c.graph.add('null', c.cut.id + ' / Rising particles rig', c.parent, c.cut.start, c.cut.end, {});
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Rising particle source', rig,
       G.ellipse(0, 0, 2.9 * u, 2.9 * u), { fill: col, alpha: 1 });
@@ -1205,7 +1204,7 @@ reg('twinkle', 'front', function (c) {
     placements.push({ x: x, y: y, visible: visible });
     if (visible) visibleCount++;
   }
-  var useNative = useExperimentalNativeDecor(c);
+  var useNative = useNativeDecor(c);
   // The native nodes cost six layers; switch only when all seven fallback sparks survive clearance.
   if (useNative && visibleCount > 6) {
     var radius = 20 * u, pts = glintPts(0, 0, radius, radius * 0.2, 0)
