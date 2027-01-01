@@ -4,7 +4,7 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, TAU = H.TAU, DEG = H.DEG;
 
-function useNative(c) {
+function useNativeDecor(c) {
   var hp = c.options && c.options.hostProfile;
   return !(hp && (hp.duplicator === false || hp.subMesh === false));
 }
@@ -853,7 +853,7 @@ reg('rainRipples', 'back', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c);
   var col = dark(c) ? sc.fg : sc.sub, kCol = dark(c) ? 0.55 : 0.6, seed = H.p(P, 'seed', c.cut.seed || 83);
   var Nn = 8 + (H.p(P, 'n', 0) | 0) * 2;
-  if (useNative(c)) {
+  if (useNativeDecor(c)) {
     var rig = c.graph.add('null', c.cut.id + ' / Rain ripples rig', c.parent, c.cut.start, c.cut.end, {});
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Rain ripple source', rig,
       G.ellipse(0, 0, 1, 0.28), { stroke: col, width: Math.max(1, 1.1 * u), alpha: 1 });
@@ -889,7 +889,7 @@ reg('rainRipples', 'back', function (c) {
 reg('bubbles', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c), m = H.decMG(c), bb = H.decBB(c);
   var Nn = Math.min(12, 7 + (H.p(P, 'n', 0) | 0) * 2), seed = H.p(P, 'seed', c.cut.seed || 89);
-  if (useNative(c)) {
+  if (useNativeDecor(c)) {
     var rig = c.graph.add('null', c.cut.id + ' / Bubbles rig', c.parent, c.cut.start, c.cut.end, {});
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Bubble source', rig,
       G.ellipse(0, 0, 27 * u, 27 * u), { stroke: sc.fg, width: Math.max(1, 1.2 * u), alpha: 1 });
@@ -968,7 +968,7 @@ reg('dandelion', 'front', function (c) {
 reg('fireflies', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c), m = H.decMG(c), bb = H.decBB(c);
   var col = acc(c), Nn = Math.min(12, 8 + (H.p(P, 'n', 0) | 0) * 2), seed = H.p(P, 'seed', c.cut.seed || 103);
-  if (useNative(c)) {
+  if (useNativeDecor(c)) {
     var rig = c.graph.add('null', c.cut.id + ' / Fireflies rig', c.parent, c.cut.start, c.cut.end, {});
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Firefly source', rig,
       G.ellipse(0, 0, 4 * u, 4 * u), { fill: col, alpha: 1 });
@@ -1341,6 +1341,27 @@ reg('musicNotes', 'front', function (c) {
   var Nn = Math.min(8, 5 + (H.p(P, 'n', 0) | 0) * 2), S = cl(Math.min(W, Hh) * 0.036, 24 * u, 44 * u), pad = 26 * u + bb.h * 0.15;
   var X0 = bb.x0 - pad, X1 = bb.x1 + pad, Y0 = bb.y0 - pad, Y1 = bb.y1 + pad, per = 2 * (X1 - X0 + Y1 - Y0);
   var cols = [sc.fg, acc(c), acc2(c)], seed = H.p(P, 'seed', c.cut.seed || 113);
+  if (useNativeDecor(c) && Nn >= 8) {
+    var noteSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Music note source', c.parent,
+      G.ellipse(0, 0, S * 0.28, S * 0.2).concat([['M', S * 0.24, 0], ['L', S * 0.24, S * 0.9]]),
+      { fill: cols[0], stroke: cols[0], width: Math.max(1.2, S * 0.08), alpha: 0.9 });
+    c.graph.byId[noteSrc].attrs.hidden = true;
+    var notes = C.duplicator(c.graph, c.cut, c.cut.id + ' / Music notes', c.parent, noteSrc, 'randomDistribution', {
+      'generator.count': Nn, 'generator.size': [W - 2 * S, Hh - 2 * S], 'generator.randomSeed': seed
+    });
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Music note palette', c.parent, cols, notes, 'colors');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Music note phase', notes,
+      0, 2.4 * c.comp.fps, notes, 'shapeTimeOffset');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Music note drift', c.parent,
+      { frequency: 1 / 2.4, amplitude: 80 * u }, notes, 'shapePosition.y');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Music note rotation', c.parent,
+      { frequency: 5 / 2.4, amplitude: 14, offset: -6 }, notes, 'shapeRotation');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Music note pulse', c.parent,
+      { frequency: 1 / 2.4, amplitude: 0.5, offset: 0.5 }, notes, 'shapeOpacity');
+    C.sample(c.graph, notes, c.cut.start, c.cut.end, function (f) {
+      return { alpha: outE(R.env(c, f)) };
+    });
+  } else {
   for (var i = 0; i < Nn; i++) {
     (function (idx) {
       var pt = ((idx + R.random(seed, idx, 3)) / Nn) * per, x, y;
@@ -1357,6 +1378,7 @@ reg('musicNotes', 'front', function (c) {
         return { 'position.x': sp[0], 'position.y': sp[1], rotation: -(Math.sin(tau * 5 + idx) * 14 - 6), alpha: Math.sin(Math.PI * tau) * outE(env) };
       });
     })(i);
+  }
   }
   return { notes: Nn };
 });
