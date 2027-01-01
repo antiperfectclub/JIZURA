@@ -4,6 +4,11 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, TAU = H.TAU, DEG = H.DEG;
 
+function useExperimentalNativeDecor(c) {
+  var hp = c.options && c.options.hostProfile;
+  return !!(hp && hp.experimentalDecor === true && hp.duplicator !== false && hp.subMesh !== false);
+}
+
 function reg(key, layerType, build, diffs) {
   N.register('decor', key, {
     source: 'src/07_decor.js J.DECOR.' + key,
@@ -53,7 +58,8 @@ reg('stripes', 'back', function (c) {
   var stripH = Hh * 0.36, count = 13, span = (count - 1) * w * 2;
   var useNative = !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
   if (useNative) {
-    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Stripe source', rig, G.rect(-w / 2, -stripH / 2, w, stripH), { fill: col, alpha: 0.9 });
+    // Only the duplicator owns the 0.9 opacity. The source is neutral even if multiplied.
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Stripe source', rig, G.rect(-w / 2, -stripH / 2, w, stripH), { fill: col, alpha: 1 });
     c.graph.byId[src].attrs.hidden = true;
     var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Decor stripes duplicator', rig, src, 'linearDistribution', {
       'generator.count': count,
@@ -293,18 +299,17 @@ reg('rings', 'front', function (c) {
   return { count: n };
 });
 
-/* 9. dots (front) — Cavalry pointDistribution Duplicator (fallback: 36 dot shapes) */
+/* 9. dots (front) — progressive angular reveal, with an optional uniform ring */
 reg('dots', 'front', function (c) {
   var sc = c.sc, bb = H.decBB(c), Hh = c.comp.height;
   var R0 = Math.max(bb.w, bb.h) * 0.62 + Hh * 0.04, m = 36;
   var sp = H.toScene(c, bb.cx, bb.cy);
   var rig = c.graph.add('null', c.cut.id + ' / Dots ring rig', c.parent, c.cut.start, c.cut.end, { position: sp });
-  var useNative = !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
   C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
     return { rotation: -(R.env(c, f).ltb * 20) };
   });
-  if (useNative) {
-    var baseDot = C.shape(c.graph, c.cut, c.cut.id + ' / Ring dot source', rig, G.ellipse(0, 0, 2.5, 2.5), { fill: sc.fg, alpha: 0.85 });
+  if (useExperimentalNativeDecor(c)) {
+    var baseDot = C.shape(c.graph, c.cut, c.cut.id + ' / Ring dot source', rig, G.ellipse(0, 0, 2.5, 2.5), { fill: sc.fg, alpha: 1 });
     c.graph.byId[baseDot].attrs.hidden = true;
     var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Dots ring duplicator', rig, baseDot, 'pointDistribution', {
       'generator.count': m,
@@ -333,7 +338,7 @@ reg('dots', 'front', function (c) {
     }
     return { rig: rig, count: ids.length };
   }
-}, ['Uses a Cavalry pointDistribution Duplicator and Color Array instead of 36 separate dot layers.']);
+}, ['Experimental pointDistribution uses radius 2.5 and a common fade. The default reveals 4/2.2 dots in angular order.']);
 
 /* 10. arrows (front) */
 reg('arrows', 'front', function (c) {
@@ -411,8 +416,8 @@ reg('sparks', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc;
   var seed = pNum(P, 'seed', c.cut.seed || 73), n = Math.min(14, Math.max(1, pNum(P, 'n', 6)));
   var ids = [];
-  var useNative = !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
-  if (useNative && n >= 5) {
+  // Random distribution cannot reproduce the seeded arm counts, delays or spins.
+  if (useExperimentalNativeDecor(c) && n > 5) {
     var u = H.decU(c), rad = Hh * 0.0275, cmds = [];
     for (var a = 0; a < 4; a++) {
       var an = a * Math.PI / 4;
@@ -459,7 +464,7 @@ reg('sparks', 'front', function (c) {
   }
   return { count: ids.length };
   }
-});
+}, ['Experimental sparks use a random field of four-arm shapes with a common fade.']);
 
 /* 13. leaders (front) */
 reg('leaders', 'front', function (c) {

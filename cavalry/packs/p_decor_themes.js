@@ -4,12 +4,27 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, TAU = H.TAU, DEG = H.DEG;
 
+function useExperimentalNativeDecor(c) {
+  var hp = c.options && c.options.hostProfile;
+  return !!(hp && hp.experimentalDecor === true && hp.duplicator !== false && hp.subMesh !== false);
+}
+
+// C.shape consumes paint only. Local geometry needs an explicit scene transform.
+function placedShape(c, name, commands, paint) {
+  var id = C.shape(c.graph, c.cut, c.cut.id + ' / ' + name, c.parent, commands, paint);
+  c.graph.byId[id].attrs.position = paint.position;
+  if (paint.rotation != null) c.graph.byId[id].attrs.rotation = paint.rotation;
+  return id;
+}
+
 function reg(key, src, build) {
   N.register('decor', key, {
     source: src + ' (' + key + ')',
     scope: 'cut',
     build: build,
-    differences: ['Native Cavalry editable geometry faithful to ' + src + '.']
+    differences: [key === 'hrDustBeam' ? 'Experimental random field and oscillators approximate seeded dust drift and shimmer.' :
+      key === 'wzUroko' ? 'Experimental rows share shimmer phase and fade without per-triangle exit scaling.' :
+      'Native Cavalry editable geometry following ' + src + '.']
   });
 }
 
@@ -155,21 +170,14 @@ reg('hrScratches', 'src/11p_horror3.js', function (c) {
             var f = i / m, j = rs(s, gg * 7 + kk, i) * u * 0.004;
             pts.push([x0 + dx * len * f + px * j, y0 + dy * len * f + py * j]);
           }
-          var rig = c.graph.add('null', c.cut.id + ' / hrScratches g' + gg + 'k' + kk, c.parent, c.cut.start, c.cut.end, {
-            position: H.toScene(c, x0, y0)
-          });
           var localPts = pts.map(function (pt) { return [pt[0] - x0, -(pt[1] - y0)]; });
           var cmds = localPts.map(function (pt, idx) { return [idx ? 'L' : 'M', pt[0], pt[1]]; });
-          var sh = C.shape(c.graph, c.cut, c.cut.id + ' / hrScratches s' + gg + 'k' + kk, rig, cmds, { stroke: col, width: lw, alpha: 0.85 });
-          C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f0) {
-            var env = R.env(c, f0), out = 1 - E.inCubic(env.pOut || 0);
-            var e = E.outExpo(cl((env.lt - 0.08 - gg * 0.18) / 0.16)) * out;
-            return { 'scale.x': Math.max(0.01, e), 'scale.y': Math.max(0.01, e) };
-          });
+          var sh = C.shape(c.graph, c.cut, c.cut.id + ' / hrScratches s' + gg + 'k' + kk, c.parent, cmds, { stroke: col, width: lw, alpha: 0.85 });
+          c.graph.byId[sh].attrs.position = H.toScene(c, x0, y0);
           C.sample(c.graph, sh, c.cut.start, c.cut.end, function (f0) {
             var env = R.env(c, f0), out = 1 - E.inCubic(env.pOut || 0);
             var e = E.outExpo(cl((env.lt - 0.08 - gg * 0.18) / 0.16)) * out;
-            return { alpha: e > 0.01 ? 0.85 * out : 0 };
+            return { 'scale.x': Math.max(0.01, e), 'scale.y': Math.max(0.01, e), alpha: e > 0.01 ? 0.85 * out : 0 };
           });
         })(k);
       }
@@ -349,8 +357,7 @@ reg('hrDustBeam', 'src/11p_horror3.js', function (c) {
   var beamId = H.poly(c, 'hrDustBeam beam', polyPts, true, { fill: L, alpha: kBeam });
   C.sample(c.graph, beamId, c.cut.start, c.cut.end, function (f0) { return { alpha: kBeam * H.io(c, f0, 0.8) }; });
   var dustC = darkBg(c) ? L : sc.sub;
-  var useNative = !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
-  if (useNative) {
+  if (useExperimentalNativeDecor(c)) {
     var rig = c.graph.add('null', c.cut.id + ' / hrDustBeam particles rig', c.parent, c.cut.start, c.cut.end, {
       position: H.toScene(c, x0 + sl / 2, Hh / 2)
     });
@@ -395,14 +402,10 @@ reg('hrDrips', 'src/11p_horror3.js', function (c) {
   var bandMax = u * 0.03, bandPts = [[-4, -4], [W + 4, -4]];
   for (var i = 28; i >= 0; i--) bandPts.push([W * i / 28, bandMax * (0.6 + 0.6 * R.hash01(s, i, 1))]);
   var bandSc = bandPts.map(function (pt) { return [pt[0] - W / 2, -pt[1]]; });
-  var bandRig = c.graph.add('null', c.cut.id + ' / hrDrips band rig', c.parent, c.cut.start, c.cut.end, { position: [0, Hh / 2] });
-  var bandSh = C.shape(c.graph, c.cut, c.cut.id + ' / hrDrips band', bandRig, bandSc.map(function (p, k) { return [k ? 'L' : 'M', p[0], p[1]]; }).concat([['Z']]), { fill: col, alpha: 0.9 });
-  C.sample(c.graph, bandRig, c.cut.start, c.cut.end, function (f0) {
-    var env = R.env(c, f0), out = 1 - E.inCubic(env.pOut || 0);
-    return { 'scale.y': Math.max(0.02, E.outCubic(cl(env.lt / 0.4))) };
-  });
-  C.sample(c.graph, bandSh, c.cut.start, c.cut.end, function (f0) {
-    var env = R.env(c, f0); return { alpha: 0.9 * (1 - E.inCubic(env.pOut || 0)) };
+  var bandSh = C.shape(c.graph, c.cut, c.cut.id + ' / hrDrips band', c.parent, bandSc.map(function (p, k) { return [k ? 'L' : 'M', p[0], p[1]]; }).concat([['Z']]), { fill: col, alpha: 0.9 });
+  c.graph.byId[bandSh].attrs.position = [0, Hh / 2];
+  V.animate(c, bandSh, function (env) {
+    return { 'scale.y': Math.max(0.02, E.outCubic(cl(env.lt / 0.4))), alpha: 0.9 * (1 - E.inCubic(env.pOut || 0)) };
   });
   var lim = Math.max(bandMax * 2, bb.y0 - u * 0.05);
   for (var k = 0; k < n; k++) {
@@ -412,17 +415,19 @@ reg('hrDrips', 'src/11p_horror3.js', function (c) {
       if (x > bb.x0 - u * 0.03 && x < bb.x1 + u * 0.03) L = Math.min(L, lim - bandMax);
       if (L <= 4) return;
       var w = u * rr(0.004, 0.012, s, kk, 6), y0 = bandMax * 0.5;
-      var rig = c.graph.add('null', c.cut.id + ' / hrDrips d' + kk, c.parent, c.cut.start, c.cut.end, { position: H.toScene(c, x, y0) });
+      var anchor = H.toScene(c, x, y0);
       var stalkPts = [[-w, 0], [w, 0], [w * 0.7, -L], [-w * 0.7, -L]];
-      var stalk = C.shape(c.graph, c.cut, c.cut.id + ' / hrDrips s' + kk, rig, stalkPts.map(function (p, i) { return [i ? 'L' : 'M', p[0], p[1]]; }).concat([['Z']]), { fill: col, alpha: 0.9 });
-      var drop = C.shape(c.graph, c.cut, c.cut.id + ' / hrDrips c' + kk, rig, G.ellipse(0, 0, w * 1.35, w * 1.35), { fill: col, alpha: 0.9 });
+      var stalk = C.shape(c.graph, c.cut, c.cut.id + ' / hrDrips s' + kk, c.parent, stalkPts.map(function (p, i) { return [i ? 'L' : 'M', p[0], p[1]]; }).concat([['Z']]), { fill: col, alpha: 0.9 });
+      var drop = C.shape(c.graph, c.cut, c.cut.id + ' / hrDrips c' + kk, c.parent, G.ellipse(0, 0, w * 1.35, w * 1.35), { fill: col, alpha: 0.9 });
+      c.graph.byId[stalk].attrs.position = anchor;
+      c.graph.byId[drop].attrs.position = anchor.slice();
       C.sample(c.graph, stalk, c.cut.start, c.cut.end, function (f0) {
         var env = R.env(c, f0), out = 1 - E.inCubic(env.pOut || 0), g = E.outCubic(cl((env.lt - delay) / dur));
         return { 'scale.y': Math.max(0.01, g), alpha: g > 0.01 ? 0.9 * out : 0 };
       });
       C.sample(c.graph, drop, c.cut.start, c.cut.end, function (f0) {
         var env = R.env(c, f0), out = 1 - E.inCubic(env.pOut || 0), g = E.outCubic(cl((env.lt - delay) / dur));
-        return { 'position.y': -L * g, alpha: g > 0.01 ? 0.9 * out : 0 };
+        return { 'position.y': anchor[1] - L * g, alpha: g > 0.01 ? 0.9 * out : 0 };
       });
     })(k);
   }
@@ -549,7 +554,7 @@ reg('hzFootprints', 'src/11p_x2_horrorA.js', function (c) {
       var rot = -(ang + sd * 0.12 + rs(s, ii, 2) * 0.1) / DEG;
       var cmds = G.ellipse(fl * 0.2, 0, fl * 0.5, fl * 0.26).concat(G.ellipse(-fl * 0.48, 0, fl * 0.2, fl * 0.18));
       var scP = H.toScene(c, px, py);
-      var sh = C.shape(c.graph, c.cut, c.cut.id + ' / hzFootprints ' + ii, c.parent, cmds, {
+      var sh = placedShape(c, 'hzFootprints ' + ii, cmds, {
         fill: col, position: scP, rotation: rot, alpha: 0.7
       });
       C.sample(c.graph, sh, c.cut.start, c.cut.end, function (f0) {
@@ -674,23 +679,28 @@ reg('hzHandprints', 'src/11p_x2_horrorA.js', function (c) {
         var env = R.env(c, f0), out = 1 - E.inCubic(env.pOut || 0), pr = cl((env.lt - t0) / 0.12), age = Math.max(0, env.lt - t0);
         return { alpha: pr <= 0 ? 0 : out * pr * (0.2 + 0.2 * Math.exp(-age * 0.6)) };
       });
-      for (var d = 0; d < 3; d++) {
-        (function (dd) {
-          var dx = sp.x + (dd - 1) * R0 * 0.42 + rs(s, kk * 5 + dd, 5) * R0 * 0.1, Ld = R0 * rr(0.8, 2.2, s, kk * 5 + dd, 6);
-          if (Ld <= 2 || H.hitBB(dx, sp.y + R0 * 0.9, dx, sp.y + R0 * 0.9 + Ld, bb, u * 0.02)) return;
-          var drig = c.graph.add('null', c.cut.id + ' / hzHandprints drig ' + kk + '_' + dd, c.parent, c.cut.start, c.cut.end, {
-            position: H.toScene(c, dx, sp.y + R0 * 0.9)
-          });
-          var dsh = C.shape(c.graph, c.cut, c.cut.id + ' / hzHandprints d' + kk + '_' + dd, drig, [['M', 0, 0], ['L', 0, -Ld]], {
-            stroke: col, width: Math.max(1.2, R0 * 0.07), alpha: 0.3
-          });
-          C.sample(c.graph, dsh, c.cut.start, c.cut.end, function (f0) {
-            var env = R.env(c, f0), out = 1 - E.inCubic(env.pOut || 0), pr = cl((env.lt - t0) / 0.12), age = Math.max(0, env.lt - t0);
-            var a = pr <= 0 ? 0 : out * pr * (0.2 + 0.2 * Math.exp(-age * 0.6));
-            return { 'scale.y': Math.max(0.01, E.outCubic(cl(age / 4))), alpha: a * 0.8 };
-          });
-        })(d);
+      // All drips on this hand have the same y pivot, growth and fade. Their x
+      // separation is at least 0.22 R; keep independent strokes on tiny canvases.
+      var drips = [], dripWidth = Math.max(1.2, R0 * 0.07);
+      function drawDrips(cmds, index) {
+        var dsh = C.shape(c.graph, c.cut, c.cut.id + ' / hzHandprints d' + kk + '_' + index, c.parent, cmds, {
+          stroke: col, width: dripWidth, alpha: 0.3
+        });
+        c.graph.byId[dsh].attrs.position = H.toScene(c, sp.x, sp.y + R0 * 0.9);
+        V.animate(c, dsh, function (env) {
+          var out = 1 - E.inCubic(env.pOut || 0), pr = cl((env.lt - t0) / 0.12), age = Math.max(0, env.lt - t0);
+          var a = pr <= 0 ? 0 : out * pr * (0.2 + 0.2 * Math.exp(-age * 0.6));
+          return { 'scale.y': Math.max(0.01, E.outCubic(cl(age / 4))), alpha: a * 0.8 };
+        });
       }
+      for (var d = 0; d < 3; d++) {
+        var dx = sp.x + (d - 1) * R0 * 0.42 + rs(s, kk * 5 + d, 5) * R0 * 0.1, Ld = R0 * rr(0.8, 2.2, s, kk * 5 + d, 6);
+        if (Ld <= 2 || H.hitBB(dx, sp.y + R0 * 0.9, dx, sp.y + R0 * 0.9 + Ld, bb, u * 0.02)) continue;
+        var seg = [['M', dx - sp.x, 0], ['L', dx - sp.x, -Ld]];
+        if (R0 * 0.22 > dripWidth) drips = drips.concat(seg);
+        else drawDrips(seg, d);
+      }
+      if (drips.length) drawDrips(drips, 0);
     })(k);
   }
   return { count: n };
@@ -896,21 +906,18 @@ reg('knSpeedTrail', 'src/11p_kinetic3.js', function (c) {
         : mix(vert ? bb.x0 : bb.y0, vert ? bb.x1 : bb.y1, 0.08 + 0.84 * f) + (R.hash01(s, ii, 7) - 0.5) * span * 0.04;
       var e0 = side < 0 ? (vert ? bb.y0 : bb.x0) : (vert ? bb.y1 : bb.x1);
       var scO = vert ? H.toScene(c, cc, e0) : H.toScene(c, e0, cc);
-      var rig = c.graph.add('null', c.cut.id + ' / knSpeedTrail ' + ii, c.parent, c.cut.start, c.cut.end, { position: scO });
       var pts = vert ? [[0, 0], [0, -side * L]] : [[0, 0], [side * L, 0]];
-      var sh = C.shape(c.graph, c.cut, c.cut.id + ' / knSpeedTrail s' + ii, rig, [['M', pts[0][0], pts[0][1]], ['L', pts[1][0], pts[1][1]]], {
+      var sh = C.shape(c.graph, c.cut, c.cut.id + ' / knSpeedTrail s' + ii, c.parent, [['M', pts[0][0], pts[0][1]], ['L', pts[1][0], pts[1][1]]], {
         stroke: col, width: lw, alpha: 0.6
       });
       var spd = 1.3 + R.hash01(s, ii, 4) * 1.5, ph0 = R.hash01(s, ii, 5), aBase = 0.35 + 0.35 * R.hash01(s, ii, 6);
-      C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f0) {
-        var env = R.env(c, f0), o = E.outCubic(cl(env.lt / 0.3)) * (1 - E.inCubic(env.pOut || 0));
-        var ph = (env.ltb * spd + ph0) % 1, s0 = st * -1 + ph * L * o * 0.6, scLen = o * (0.35 + 0.65 * (1 - ph));
-        return vert ? { 'position.y': scO[1] - side * s0, 'scale.y': Math.max(0.01, scLen) } : { 'position.x': scO[0] + side * s0, 'scale.x': Math.max(0.01, scLen) };
-      });
+      c.graph.byId[sh].attrs.position = scO;
       C.sample(c.graph, sh, c.cut.start, c.cut.end, function (f0) {
         var env = R.env(c, f0), o = E.outCubic(cl(env.lt / 0.3)) * (1 - E.inCubic(env.pOut || 0));
-        var ph = (env.ltb * spd + ph0) % 1;
-        return { alpha: aBase * o * (1 - ph * 0.5) };
+        var ph = (env.ltb * spd + ph0) % 1, s0 = st * -1 + ph * L * o * 0.6, scLen = o * (0.35 + 0.65 * (1 - ph));
+        var a = aBase * o * (1 - ph * 0.5);
+        return vert ? { 'position.y': scO[1] - side * s0, 'scale.y': Math.max(0.01, scLen), alpha: a }
+          : { 'position.x': scO[0] + side * s0, 'scale.x': Math.max(0.01, scLen), alpha: a };
       });
     })(i);
   }
@@ -969,7 +976,7 @@ reg('kzImpactTicks', 'src/11p_x2_kineticA.js', function (c) {
   for (var j = 0; j < n; j++) {
     (function (jj) {
       var pt = A.at((jj + 0.5) / n, u * 0.02), scP = H.toScene(c, pt[0], pt[1]);
-      var bar = C.shape(c.graph, c.cut, c.cut.id + ' / kzImpactTicks b' + jj, c.parent, [
+      var bar = placedShape(c, 'kzImpactTicks b' + jj, [
         ['M', -A.dirv[0] * u * 0.07, A.dirv[1] * u * 0.07], ['L', A.dirv[0] * u * 0.07, -A.dirv[1] * u * 0.07]
       ], { stroke: col, width: lw, position: scP, alpha: 1 });
       C.sample(c.graph, bar, c.cut.start, c.cut.end, function (f0) {
@@ -1006,7 +1013,7 @@ reg('kzBounceDot', 'src/11p_x2_kineticA.js', function (c) {
   for (var j = 0; j < n; j++) {
     (function (jj) {
       var pt = A.at((jj + 0.5) / n, gap * 0.45), scP = H.toScene(c, pt[0], pt[1]), hw = u * 0.016;
-      var mId = C.shape(c.graph, c.cut, c.cut.id + ' / kzBounceDot m' + jj, c.parent, [
+      var mId = placedShape(c, 'kzBounceDot m' + jj, [
         ['M', -A.dirv[0] * hw, A.dirv[1] * hw], ['L', A.dirv[0] * hw, -A.dirv[1] * hw]
       ], { stroke: jj === 0 ? col : sb, width: Math.max(2, u * 0.004), position: scP, alpha: 1 });
       C.sample(c.graph, mId, c.cut.start, c.cut.end, function (f0) {
@@ -1695,16 +1702,13 @@ reg('tzTrackMarks', 'src/11p_x2_typoA.js', function (c) {
   cells.forEach(function (g, i) {
     var a0 = lo(g) + sz * 0.06, a1 = hi(g) - sz * 0.06, mid = (a0 + a1) / 2;
     var pMid = pt(mid, cPos), scM = H.toScene(c, pMid[0], pMid[1]), hl = Math.max(2, (a1 - a0) / 2);
-    var rig = c.graph.add('null', c.cut.id + ' / tzTrackMarks r' + i, c.parent, c.cut.start, c.cut.end, { position: scM });
-    var sh = C.shape(c.graph, c.cut, c.cut.id + ' / tzTrackMarks b' + i, rig, vert ? [['M', 0, hl], ['L', 0, -hl]] : [['M', -hl, 0], ['L', hl, 0]], {
+    var sh = C.shape(c.graph, c.cut, c.cut.id + ' / tzTrackMarks b' + i, c.parent, vert ? [['M', 0, hl], ['L', 0, -hl]] : [['M', -hl, 0], ['L', hl, 0]], {
       stroke: sub(c), width: lw, alpha: 0.85
     });
-    C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f0) {
-      var e = E.outExpo(cl((R.env(c, f0).lt - 0.08 - i * 0.03) / 0.45));
-      return vert ? { 'scale.y': Math.max(0.01, e) } : { 'scale.x': Math.max(0.01, e) };
-    });
-    C.sample(c.graph, sh, c.cut.start, c.cut.end, function (f0) {
-      var env = R.env(c, f0); return { alpha: 0.85 * E.outExpo(cl((env.lt - 0.08 - i * 0.03) / 0.45)) * tyOut(env) };
+    c.graph.byId[sh].attrs.position = scM;
+    V.animate(c, sh, function (env) {
+      var e = E.outExpo(cl((env.lt - 0.08 - i * 0.03) / 0.45)), a = 0.85 * e * tyOut(env);
+      return vert ? { 'scale.y': Math.max(0.01, e), alpha: a } : { 'scale.x': Math.max(0.01, e), alpha: a };
     });
     if (i < n - 1) {
       var gm = (hi(g) + lo(cells[i + 1])) / 2;
@@ -1789,7 +1793,7 @@ reg('tzHeadEnd', 'src/11p_x2_typoA.js', function (c) {
   if (ex + q > W - m * 0.6) { ex = bb.x1 - q; ey = bb.y1 + gap * 0.8; }
   if (ey + q < Hh - m * 0.4) {
     var cx = ex + q / 2, cy = ey + q / 2, outlined = (H.p(P, 'v', 0) | 0) % 2 === 1;
-    var endId = C.shape(c.graph, c.cut, c.cut.id + ' / tzHeadEnd end', c.parent, G.rect(-q / 2, -q / 2, q, q), {
+    var endId = placedShape(c, 'tzHeadEnd end', G.rect(-q / 2, -q / 2, q, q), {
       fill: outlined ? undefined : (P.accent ? c.sc.fg : ac),
       stroke: outlined ? c.sc.fg : undefined, width: Math.max(1.5, 2 * u), position: H.toScene(c, cx, cy)
     });
@@ -1836,7 +1840,7 @@ reg('tzNumStrip', 'src/11p_x2_typoA.js', function (c) {
   }
   var lw = Math.max(1.5, 2 * u), ac = acc(c);
   var ux = vert ? cPos + (cPos > W / 2 ? -1 : 1) * fs * 1.5 : W / 2, uy = vert ? Hh / 2 : cPos + (cPos > Hh / 2 ? -1 : 1) * fs * 1.0;
-  var uSh = C.shape(c.graph, cut, cut.id + ' / tzNumStrip underline', c.parent, vert ? [['M', 0, fs * 0.8], ['L', 0, -fs * 0.8]] : [['M', -fs * 1.2, 0], ['L', fs * 1.2, 0]], {
+  var uSh = placedShape(c, 'tzNumStrip underline', vert ? [['M', 0, fs * 0.8], ['L', 0, -fs * 0.8]] : [['M', -fs * 1.2, 0], ['L', fs * 1.2, 0]], {
     stroke: ac, width: lw, position: H.toScene(c, ux, uy)
   });
   C.sample(c.graph, uSh, cut.start, cut.end, function (f0) {
@@ -1860,45 +1864,28 @@ reg('tzDotLeader', 'src/11p_x2_typoA.js', function (c) {
   y = cl(y, m, Hh - m);
   var pitch = Math.max(fs * 0.8, Math.abs(xb - xa) / 36), cnt = Math.min(36, Math.max(1, Math.floor(Math.abs(xb - xa) / pitch)));
   var r = Math.max(1.3 * u, fs * 0.08);
-  var nDots = cnt + 1, spanX = cnt * pitch;
-  var useNative = !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
-  if (useNative && nDots >= 5) {
-    /* 1 square + linearDistribution + a shapeTimeOffset Stagger replace the per-dot
-       reveal loop. The source keys hold a hard step at 0.1 s and the Stagger delays each
-       copy by 0.8/cnt s, so the leader still wipes on dot by dot; the wipe pacing is
-       linear instead of outCubic and the copy's fade-out is carried by the Duplicator. */
-    var src = C.shape(c.graph, c.cut, c.cut.id + ' / tzDotLeader dot source', c.parent,
-      G.rect(-r, -r, r * 2, r * 2), { fill: sub(c), alpha: 1 });
-    c.graph.byId[src].attrs.hidden = true;
-    C.sample(c.graph, src, cut.start, cut.end, function (f0) {
-      return { alpha: (R.env(c, f0).lt >= 0.1) ? 1 : 0 };
-    });
-    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / tzDotLeader dots', c.parent, src,
-      'linearDistribution', {
-        'generator.count': nDots,
-        'generator.size': spanX,
-        'generator.direction': 0,
-        position: H.toScene(c, Math.min(xa, xa + dir * spanX) + spanX / 2, y)
-      });
-    var lag = 0.8 * c.comp.fps / Math.max(1, cnt);
-    C.stagger(c.graph, c.cut, c.cut.id + ' / tzDotLeader reveal', dup,
-      dir > 0 ? 0 : lag, dir > 0 ? lag : 0, dup, 'shapeTimeOffset');
-    V.animate(c, dup, function (env) { return { alpha: 0.8 * tyOut(env) }; });
-  } else {
-    for (var i = 0; i <= cnt; i++) {
-      (function (ii) {
-        var dId = H.rect(c, 'tzDotLeader d' + ii, xa + dir * ii * pitch - r, y - r, r * 2, r * 2, { fill: sub(c), alpha: 0.8 });
-        C.sample(c.graph, dId, cut.start, cut.end, function (f0) {
-          var env = R.env(c, f0), vis = Math.floor(cnt * E.outCubic(cl((env.lt - 0.1) / 0.8)));
-          return { alpha: ii <= vis ? 0.8 * tyOut(env) : 0 };
-        });
-      })(i);
+  // The cubic threshold is monotone. Consecutive, disjoint squares that
+  // appear on the same frame have identical alpha for the entire cut.
+  var next = 0;
+  function batch(first, last, reveal) {
+    var rects = [];
+    for (var i = first; i <= last; i++) rects.push([xa + dir * i * pitch - r, y - r, r * 2, r * 2]);
+    var id = C.shape(c.graph, cut, cut.id + ' / tzDotLeader d' + first, c.parent,
+      H.rectCmds(c, rects), { fill: sub(c), alpha: 0.8 });
+    V.animate(c, id, function (env, frame) { return { alpha: frame < reveal ? 0 : 0.8 * tyOut(env) }; });
+  }
+  for (var f = cut.start; f < cut.end && next <= cnt; f++) {
+    var vis = Math.floor(cnt * E.outCubic(cl((R.env(c, f).lt - 0.1) / 0.8)));
+    if (next <= vis) {
+      batch(next, vis, f);
+      next = vis + 1;
     }
   }
-  tyLabel(c, 'tzDotLeader num', num, dir > 0 ? W - m : m, y - ns * 0.12, {
+  var numeral = tyLabel(c, 'tzDotLeader num', num, dir > 0 ? W - m : m, y - ns * 0.12, {
     size: ns, align: dir > 0 ? 'right' : 'left', color: c.sc.fg,
     animFn: function (env) { return { alpha: E.outCubic(cl((env.lt - 0.75) / 0.3)) * tyOut(env) }; }
   });
+  c.graph.byId[numeral].attrs.letterSpacing = 0.08 * ns;
   return { cnt: cnt };
 });
 
@@ -2153,8 +2140,7 @@ reg('wzUroko', 'src/11p_x2_waA.js', function (c) {
   var cCol = P.accent ? acc(c) : c.sc.fg, ac = P.accent ? c.sc.fg : acc(c), s0 = wzStartT(c), mo = H.motionAmt(c);
   for (var r = 0; r < rows; r++) {
     var cnt = n - (r % 2), yb = low ? bb.y1 + g0 + (r + 1) * th : bb.y0 - g0 - r * th, col = r % 2 ? ac : cCol;
-    var useNative = !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
-    if (useNative && cnt >= 5) {
+    if (useExperimentalNativeDecor(c) && cnt >= 5) {
       /* 1 triangle + linearDistribution + a shapeTimeOffset Stagger replace the row loop.
          The back-ease reveal keeps its per-instance 0.022 s delay through the Stagger; the
          old per-index shimmer phase (-0.5 index) becomes one shared row phase, and the
@@ -2185,7 +2171,7 @@ reg('wzUroko', 'src/11p_x2_waA.js', function (c) {
         (function (rr0, ii, yyB, ccCol, cnt0) {
           var idx = P.right ? cnt0 - 1 - ii : ii, cx = x0 + (ii + 0.5 + (rr0 % 2) * 0.5) * b, cyy = yyB - th / 3;
           var triCmds = [['M', 0, th * 2 / 3], ['L', b / 2, -th / 3], ['L', -b / 2, -th / 3], ['Z']];
-          var sh = C.shape(c.graph, c.cut, c.cut.id + ' / wzUroko ' + rr0 + '_' + ii, c.parent, triCmds, {
+          var sh = placedShape(c, 'wzUroko ' + rr0 + '_' + ii, triCmds, {
             fill: ccCol, position: H.toScene(c, cx, cyy)
           });
           C.sample(c.graph, sh, c.cut.start, c.cut.end, function (f0) {
@@ -2278,7 +2264,7 @@ reg('wzRyusui', 'src/11p_x2_waA.js', function (c) {
           pts.push([last[0] + Math.sin(an) * rr0, last[1] + cr - Math.cos(an) * rr0 - (cr - rr0) * 0.4]);
         }
       }
-      var sh = C.shape(c.graph, c.cut, c.cut.id + ' / wzRyusui ' + ii, c.parent, pts.map(function (p, idx) { return [idx ? 'L' : 'M', p[0], p[1]]; }), {
+      var sh = placedShape(c, 'wzRyusui ' + ii, pts.map(function (p, idx) { return [idx ? 'L' : 'M', p[0], p[1]]; }), {
         stroke: col, width: lw, position: scO, alpha: baseA
       });
       C.sample(c.graph, sh, c.cut.start, c.cut.end, function (f0) {
@@ -2401,7 +2387,7 @@ reg('wzUme', 'src/11p_x2_waA.js', function (c) {
       (function (ii, aPt, bPt, pIdx) {
         var a = X(aPt[0], aPt[1]), b = X(bPt[0], bPt[1]), scA = H.toScene(c, a[0], a[1]), scB = H.toScene(c, b[0], b[1]);
         var lw = Math.max(1.5, (pIdx ? 7 : 13) * u * Math.max(0.5, k) * (1 - ii * 0.2));
-        var sh = C.shape(c.graph, c.cut, c.cut.id + ' / wzUme b' + pIdx + '_' + ii, c.parent, [['M', 0, 0], ['L', scB[0] - scA[0], scB[1] - scA[1]]], {
+        var sh = placedShape(c, 'wzUme b' + pIdx + '_' + ii, [['M', 0, 0], ['L', scB[0] - scA[0], scB[1] - scA[1]]], {
           stroke: br, width: lw, position: scA, alpha: 0.95
         });
         C.sample(c.graph, sh, c.cut.start, c.cut.end, function (f0) {
@@ -2415,10 +2401,12 @@ reg('wzUme', 'src/11p_x2_waA.js', function (c) {
   var fl = [[0.93, 0.74, 1], [0.66, 0.1, 0.9], [0.52, 0.88, 0.85], [0.5, 0.42, 0.75], [0.3, 0.2, 0.6], [0.95, 0.4, 0.7], [0.78, 0.5, 0.5], [0.42, 0.66, 0.45], [0.44, 0.06, 0.4]];
   fl.forEach(function (f, i) {
     var q = X(f[0], f[1]), R0 = 34 * u * Math.max(0.6, k) * f[2], scQ = H.toScene(c, q[0], q[1]);
-    var rig = c.graph.add('null', c.cut.id + ' / wzUme fl ' + i, c.parent, c.cut.start, c.cut.end, { position: scQ });
+    var rig;
     if (f[2] < 0.55) {
-      C.shape(c.graph, c.cut, c.cut.id + ' / wzUme bud ' + i, rig, G.ellipse(0, 0, R0 * 0.75, R0 * 0.75), { fill: col });
+      rig = C.shape(c.graph, c.cut, c.cut.id + ' / wzUme bud ' + i, c.parent, G.ellipse(0, 0, R0 * 0.75, R0 * 0.75), { fill: col });
+      c.graph.byId[rig].attrs.position = scQ;
     } else {
+      rig = c.graph.add('null', c.cut.id + ' / wzUme fl ' + i, c.parent, c.cut.start, c.cut.end, { position: scQ });
       var petCmds = [], staCmds = G.ellipse(0, 0, R0 * 0.13, R0 * 0.13);
       for (var j = 0; j < 5; j++) {
         var an = j / 5 * TAU, sa = (j + 0.5) / 5 * TAU;
