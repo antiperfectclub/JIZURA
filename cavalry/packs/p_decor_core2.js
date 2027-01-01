@@ -338,6 +338,24 @@ reg('momiji', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c), bb = H.decBB(c);
   var seed = H.p(P, 'seed', c.cut.seed || 43), Nn = 4 + (H.p(P, 'n', 1) | 0) + (P.big ? 1 : 0);
   var ac = acc(c), cols = [ac, H.mixHex(ac, sc.fg, 0.3), H.mixHex(ac, sc.bg, 0.3)];
+  var useNative = useNativeDecor(c);
+  if (useNative && Nn >= 5) {
+    var L = 54 * u, leafCmds = MAPLE.map(function (pt, j) { return [j ? 'L' : 'M', pt[0] * L, -pt[1] * L]; }).concat([['Z']]);
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Momiji source', c.parent, leafCmds, { fill: cols[0], alpha: 0.92 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Momiji leaves', c.parent, src, 'randomDistribution', {
+      'generator.count': Nn, 'generator.size': [W, Hh], 'generator.randomSeed': seed
+    });
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Momiji scale', c.parent, 0.65, 1.35, seed, dup, 'shapeScale');
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Momiji rotation', c.parent, -40, 40, seed + 1, dup, 'shapeRotation');
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Momiji palette', c.parent, cols, dup, 'colors');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Momiji fall phase', dup, 0, 0.35 * c.comp.fps, dup, 'shapeTimeOffset');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Momiji drift', c.parent,
+      { frequency: 0.2, amplitude: 45 * u }, dup, 'shapePosition.y');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Momiji sway', c.parent,
+      { frequency: 0.3, amplitude: 18 * u }, dup, 'shapePosition.x');
+    C.sample(c.graph, dup, c.cut.start, c.cut.end, function (f) { return { alpha: outE(R.env(c, f)) }; });
+  } else {
   for (var i = 0; i < Nn; i++) {
     (function (idx) {
       var L = (40 + R.random(seed, idx, 2) * 26) * u * (idx === 0 ? 1.35 : 1), v = (38 + R.random(seed, idx, 3) * 30) * u;
@@ -353,6 +371,7 @@ reg('momiji', 'front', function (c) {
         return { 'position.x': sp[0], 'position.y': sp[1], rotation: -(rot0 + s * 38), 'scale.x': Math.max(0.05, q * (0.55 + 0.45 * Math.abs(Math.cos(env.ltb * om * 0.5 + ph)))), 'scale.y': Math.max(0.05, q), alpha: 0.92 * al * outE(env) };
       });
     })(i);
+  }
   }
   return { leaves: Nn };
 });
@@ -949,6 +968,23 @@ reg('dandelion', 'front', function (c) {
     var an = (-90 + (k - 4) * 18) * DEG;
     cmds.push(['M', 0, 24 * u], ['L', Math.cos(an) * 16 * u, 24 * u - Math.sin(an) * 12 * u]);
   }
+  var useNative = useNativeDecor(c);
+  if (useNative && Nn >= 5) {
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Dandelion source', c.parent, cmds, {
+      stroke: sc.fg, width: Math.max(1, 0.9 * u), alpha: 0.75
+    });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Dandelion seeds', c.parent, src, 'randomDistribution', {
+      'generator.count': Nn, 'generator.size': [W, Hh], 'generator.randomSeed': seed
+    });
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Dandelion rotation', c.parent, -30, 30, seed, dup, 'shapeRotation');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Dandelion drift phase', dup, 0, 0.45 * c.comp.fps, dup, 'shapeTimeOffset');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Dandelion horizontal drift', c.parent,
+      { frequency: 0.22, amplitude: 40 * u * dir }, dup, 'shapePosition.x');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Dandelion vertical drift', c.parent,
+      { frequency: 0.12, amplitude: 55 * u }, dup, 'shapePosition.y');
+    C.sample(c.graph, dup, c.cut.start, c.cut.end, function (f) { return { alpha: outE(R.env(c, f)) }; });
+  } else {
   for (var i = 0; i < Nn; i++) {
     (function (idx) {
       var did = C.shape(c.graph, c.cut, c.cut.id + ' / Dandelion ' + idx, c.parent, cmds, { stroke: sc.fg, width: Math.max(1, 0.9 * u), alpha: 0.75 });
@@ -960,6 +996,7 @@ reg('dandelion', 'front', function (c) {
         return { 'position.x': sp[0], 'position.y': sp[1], rotation: -(dir * 12 + Math.sin(env.ltb * 1.2 + idx) * 18), alpha: 0.75 * al * outE(env) };
       });
     })(i);
+  }
   }
   return { seeds: Nn };
 });
@@ -1327,9 +1364,26 @@ reg('volumeBars', 'front', function (c) {
   var sp = spot(c, bb, S * 1.9 + nB * (bwid + gap), S * 1.8 + fs * 1.6, P, 22 * u), a0 = sp.ok ? 1 : 0.35;
   var x0 = sp.x, yb = sp.y + S * 1.6, cy = yb - S * 0.55;
   H.poly(c, 'Vol speaker', [[x0, cy - S * 0.2], [x0 + S * 0.25, cy - S * 0.2], [x0 + S * 0.6, cy - S * 0.48], [x0 + S * 0.6, cy + S * 0.48], [x0 + S * 0.25, cy + S * 0.2], [x0, cy + S * 0.2]], true, { fill: sc.fg, alpha: a0 });
+  var useNative = useNativeDecor(c);
+  if (useNative && nB >= 5) {
+    var xStart = x0 + S * 1.5 + bwid / 2, barY = yb - S * 0.95;
+    var rig = c.graph.add('null', c.cut.id + ' / Volume bars rig', c.parent, c.cut.start, c.cut.end, {
+      position: H.toScene(c, xStart, barY)
+    });
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Volume bar source', rig,
+      G.rect(-bwid / 2, -S / 2, bwid, S), { fill: sc.fg, alpha: 0.9 * a0 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Volume bar row', rig, src, 'linearDistribution', {
+      'generator.count': nB, 'generator.size': (nB - 1) * (bwid + gap), 'generator.direction': 0
+    });
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Volume bar levels', dup, 0.3, 1.6, dup, 'shapeScale');
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Volume bar palette', rig,
+      [sc.fg, sc.fg, sc.fg, sc.fg, sc.fg, sc.fg, acc(c), sc.fg], dup, 'colors');
+  } else {
   for (var i = 0; i < nB; i++) {
     var bh0 = S * (0.3 + 1.3 * (i + 1) / nB), bx = x0 + S * 1.5 + i * (bwid + gap);
     H.rect(c, 'Vol bar ' + i, bx, yb - bh0, bwid, bh0, { fill: i === nB - 2 ? acc(c) : sc.fg, alpha: (i < nB - 1 ? 0.9 : 0.3) * a0 });
+  }
   }
   H.addText(c, 'Vol label', 'VOL 07', x0, yb + fs * 1.0, fs, { role: 'mono', align: 'left', color: sc.sub });
   return { bars: nB };
