@@ -89,9 +89,26 @@ function compileResult(sandbox, a, options) {
     assert(result.graph.byId[edge.from] && result.graph.byId[edge.to], 'dangling graph edge');
   }
   for (const dup of result.graph.layers.filter(n => n.type === 'duplicator')) {
-    const edge = result.graph.edges.find(e => e.to === dup.id && e.input === 'shapes');
-    assert(edge, `duplicator ${dup.name} needs a source connection`);
-    assert.strictEqual(result.graph.byId[edge.from].attrs.hidden, true, `duplicator source must be hidden: ${dup.name}`);
+    const inputs = result.graph.edges.filter(e => e.to === dup.id && e.input === 'shapes');
+    assert(inputs.length > 0, `duplicator ${dup.name} needs a source connection`);
+    const stack = inputs.map(e => e.from);
+    const seen = new Set();
+    let leafShapes = 0;
+    while (stack.length) {
+      const id = stack.pop();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const src = result.graph.byId[id];
+      if (src.type === 'duplicator') {
+        const sub = result.graph.edges.filter(e => e.to === src.id && e.input === 'shapes');
+        assert(sub.length > 0, `intermediate duplicator ${src.name} needs a source connection`);
+        for (const e of sub) stack.push(e.from);
+      } else {
+        leafShapes++;
+        assert.strictEqual(src.attrs.hidden, true, `duplicator source must be hidden: ${dup.name} -> ${src.name}`);
+      }
+    }
+    assert(leafShapes > 0, `duplicator ${dup.name} must resolve to at least one hidden source shape`);
   }
   return result;
 }

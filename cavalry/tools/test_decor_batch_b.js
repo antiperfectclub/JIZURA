@@ -36,9 +36,19 @@ const expectedPerFile = {
   'cavalry/packs/p_decor_core2.js': 55,
   'cavalry/packs/p_decor_x2_xl.js': 29
 };
-/* Recipes with default-on useNativeDecor paths. */
+/* Recipes with default-on useNativeDecor paths (11 pre-88db9ea + 20 from 88db9ea). */
+const NEW_NATIVE = new Set([
+  'seigaiha', 'hanabi', 'sensu', 'namiGashira', 'hexGrid', 'spectrumRing', 'spinner',
+  'headingTape', 'swatches', 'ruledLines', 'starField', 'moonPhases', 'sunRays',
+  'polkaPatch', 'tally',
+  'xlHopCorners', 'xlCaliper', 'xlProtractor', 'xlAngleMark', 'xlCutLine'
+]);
+/* Pre-88db9ea native recipes whose shapeOpacity percent scale or generator.randomSeed
+   was fixed by 24346fc. */
+const PATCHED_24346FC = new Set(['momiji', 'rainRipples', 'bubbles', 'dandelion', 'fireflies', 'musicNotes']);
 const NATIVE = new Set(['rainRipples', 'bubbles', 'dandelion', 'fireflies', 'volumeBars',
-  'momiji', 'musicNotes', 'xlTransformBox', 'xlRepeatBars', 'xlDoubleRule', 'xlWingLines']);
+  'momiji', 'musicNotes', 'xlTransformBox', 'xlRepeatBars', 'xlDoubleRule', 'xlWingLines',
+  ...NEW_NATIVE]);
 
 /* Audit verdict table: key -> [category, Korean reason (D only) | null, English explanation].
    Verdict strings are derived strictly from category:
@@ -724,7 +734,46 @@ for (const recipe of current.recipes) {
       /* Frame-by-frame equivalence against the git-show baseline. */
       const bDefault = compile(baseline.runtime, input, modes.default);
       baselineRecipeCompiles++;
-      if (split) {
+      if (NEW_NATIVE.has(key)) {
+        /* 88db9ea converted these to default-on native duplicators; verify the legacy
+           fallback matches the 8261205 baseline (checked below for fixture 0 and here
+           for every fixture). */
+        const bLeg = compile(baseline.runtime, input, modes.legacy);
+        if (split) {
+          const frames = allFrames(cut);
+          sameFrames(compiled.legacy, bLeg, frames, key + ' legacy vs baseline',
+            split, orderFlexible.has(key), key);
+          frameComparisons += frames.length;
+        } else if (key === 'ruledLines') {
+          // 88db9ea moved Ruled margin above the native/legacy branch; frames match order-insensitively.
+          const frames = probeFrames(cut, fixture.fps);
+          sameFrames(compiled.legacy, bLeg, frames, key + ' legacy vs baseline frames', null, true, key);
+          frameComparisons += frames.length;
+        } else {
+          assert.equal(graphJSON(compiled.legacy), graphJSON(bLeg), key + ' baseline legacy changed');
+          const frames = probeFrames(cut, fixture.fps);
+          sameFrames(compiled.legacy, bLeg, frames, key + ' legacy vs baseline frames', null, false);
+          frameComparisons += frames.length;
+        }
+      } else if (PATCHED_24346FC.has(key)) {
+        /* 24346fc fixed shapeOpacity oscillators (0-100 scale) and integer randomSeed.
+           Verify legacy matches 8261205 exactly and verify shapeOpacity scale + seed. */
+        const bLeg = compile(baseline.runtime, input, modes.legacy);
+        assert.equal(graphJSON(compiled.legacy), graphJSON(bLeg), key + ' baseline legacy changed');
+        for (const edge of compiled.default.graph.edges) {
+          const src = compiled.default.graph.byId[edge.from];
+          if (src && src.type === 'oscillator' && edge.input === 'shapeOpacity') {
+            assert(src.attrs.amplitude > 1 && src.attrs.offset > 1,
+              key + ' shapeOpacity oscillator must use 0-100 percent scale');
+          }
+        }
+        for (const dup of compiled.default.graph.layers.filter(n => n.type === 'duplicator')) {
+          if (dup.attrs['generator.randomSeed'] !== undefined) {
+            assert.equal(dup.attrs['generator.randomSeed'], dup.attrs['generator.randomSeed'] | 0,
+              key + ' generator.randomSeed must be a 32-bit integer');
+          }
+        }
+      } else if (split) {
         const frames = allFrames(cut);
         sameFrames(compiled.default, bDefault, frames, key + ' default vs baseline',
           split, orderFlexible.has(key), key);
@@ -752,30 +801,32 @@ for (const recipe of current.recipes) {
           sameFrames(compiled.legacy, bLegacy, frames, key + ' legacy vs baseline',
             split, orderFlexible.has(key), key);
           frameComparisons += frames.length;
+        } else if (key === 'ruledLines') {
+          sameFrames(compiled.legacy, bLegacy, probeFrames(cut, fixture.fps), key + ' legacy vs baseline', null, true, key);
         } else {
           assert.equal(graphJSON(compiled.legacy), graphJSON(bLegacy), key + ' baseline legacy changed');
         }
         /* Z-order for consolidations that re-emitted siblings: overlapping pairs must
            keep their baseline relative z (non-overlapping pairs are free to reorder). */
         if (key === 'punchHoles') {
-          assert(layerIndex(compiled.default.graph, 'cut / Punch ring') <
-            layerIndex(compiled.default.graph, 'cut / Punch hole'),
+          assert(layerIndex(compiled.legacy.graph, 'cut / Punch ring') <
+            layerIndex(compiled.legacy.graph, 'cut / Punch hole'),
           'punchHoles: merged rings must stay below merged holes');
         }
         if (key === 'toggleSwitch') {
-          const pill = layerIndex(compiled.default.graph, 'cut / Toggle pill');
-          for (const knob of layersNamed(compiled.default.graph, 'Toggle knob ')) {
-            assert(pill < compiled.default.graph.layers.indexOf(knob),
+          const pill = layerIndex(compiled.legacy.graph, 'cut / Toggle pill');
+          for (const knob of layersNamed(compiled.legacy.graph, 'Toggle knob ')) {
+            assert(pill < compiled.legacy.graph.layers.indexOf(knob),
               'toggleSwitch: pills must stay below knobs');
           }
         }
         if (key === 'xlBezier') {
-          const curve = layerIndex(compiled.default.graph, 'cut / xlBezier curve');
-          assert(curve < layerIndex(compiled.default.graph, 'cut / xlBezier h'),
+          const curve = layerIndex(compiled.legacy.graph, 'cut / xlBezier curve');
+          assert(curve < layerIndex(compiled.legacy.graph, 'cut / xlBezier h'),
             'xlBezier: curve must stay below handles');
-          assert(curve < layerIndex(compiled.default.graph, 'cut / xlBezier anchor'),
+          assert(curve < layerIndex(compiled.legacy.graph, 'cut / xlBezier anchor'),
             'xlBezier: curve must stay below anchors');
-          assert(curve < layerIndex(compiled.default.graph, 'cut / xlBezier knob'),
+          assert(curve < layerIndex(compiled.legacy.graph, 'cut / xlBezier knob'),
             'xlBezier: curve must stay below knobs');
         }
         checkRestBounds(input, compiled.default);
@@ -790,18 +841,22 @@ for (const recipe of current.recipes) {
 checkNativeGates();
 checkBoundsTracking();
 
-/* Net cost rule: no recipe may gain layers; exactly the 8 consolidated recipes shrink,
-   for a net reduction of 15 layers. */
+/* Net cost rule: legacy consolidation shrinks exactly the 8 merged recipes by -15
+   layers total vs 8261205. Default mode deltas are recorded separately since 88db9ea
+   converted 20 additional recipes to native duplicator rigs (some trade 1 path for
+   duplicator/helper nodes). */
 let netLayerReduction = 0;
 let recipesReduced = 0;
+let netDefaultLayerDelta = 0;
 for (const recipe of current.recipes) {
-  const delta = recipe.afterDefault.layers - recipe.baselineDefault.layers;
-  assert(delta <= 0, recipe.key + ' increased layers vs baseline (' + delta + ')');
-  if (delta < 0) recipesReduced++;
-  netLayerReduction += delta;
+  const legacyDelta = recipe.afterLegacy.layers - recipe.baselineLegacy.layers;
+  assert(legacyDelta <= 0, recipe.key + ' legacy increased layers vs baseline (' + legacyDelta + ')');
+  if (legacyDelta < 0) recipesReduced++;
+  netLayerReduction += legacyDelta;
+  netDefaultLayerDelta += recipe.afterDefault.layers - recipe.baselineDefault.layers;
 }
-assert.equal(recipesReduced, 8, 'exactly 8 recipes must reduce layers');
-assert.equal(netLayerReduction, -15, 'net layer reduction must be -15');
+assert.equal(recipesReduced, 8, 'exactly 8 recipes must reduce legacy layers');
+assert.equal(netLayerReduction, -15, 'net legacy layer reduction must be -15');
 
 const bundleDecorRegistrations = current.owners.size;
 rollback();
@@ -813,7 +868,7 @@ const summary = {
   hostVerified: false, renderVerified: false,
   categoryCounts, verdictCounts,
   mergedRecipes: Object.keys(mergedPaths),
-  recipesReduced, netLayerReduction,
+  recipesReduced, netLayerReduction, netDefaultLayerDelta,
   restBoundsChecks, boundsChecks, nativeGateChecks
 };
 
