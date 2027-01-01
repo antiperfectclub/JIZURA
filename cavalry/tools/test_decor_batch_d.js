@@ -8,9 +8,9 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '../..');
 const files = ['m', 'n'].map(suffix => 'cavalry/packs/p_decor_x2_x' + suffix + '.js');
-// Guard policy: useDup conversions are native by default and fall back only when the
-// host profile disables duplicator/subMesh. xmFuse still requires experimentalDecor.
-const defaultOn = new Set(['xmSettle', 'xmSwarm', 'xmPendulum', 'xmFountain', 'xmDominoes',
+// Guard policy: every decor-pack conversion is native by default (useNativeDecor)
+// and falls back only when the host profile disables duplicator/subMesh.
+const defaultOn = new Set(['xmFuse', 'xmSettle', 'xmSwarm', 'xmPendulum', 'xmFountain', 'xmDominoes',
   'xmConveyor', 'xmStairs', 'xmScatter', 'xmBeatSteps', 'xmWhirl',
   'xnLevelMeter', 'xnStars', 'xnKeycaps']);
 const head = '82612056639a91387beaefe094b3c02cba280664';
@@ -567,12 +567,15 @@ for (const recipe of current.recipes) {
         frameComparisons += frames.length;
       }
       if (recipe.key === 'xmFuse') {
-        checkFuse(compiled.legacy.graph, compiled.experimental.graph, cut);
+        checkFuse(compiled.legacy.graph, compiled.default.graph, cut);
         for (const flag of ['duplicator', 'subMesh']) {
-          const disabled = compile(current.runtime, input, { hostProfile: { experimentalDecor: true, [flag]: false } });
+          const disabled = compile(current.runtime, input, { hostProfile: { [flag]: false } });
           assert.equal(graphJSON(disabled), graphJSON(compiled.legacy));
         }
         graphCompiles += 2;
+        assert.equal(graphJSON(compiled.default), graphJSON(compiled.experimental));
+        sameFrames(compiled.default, compiled.experimental, frames, 'experimental');
+        frameComparisons += frames.length;
       } else {
         assert.equal(graphJSON(compiled.default), graphJSON(compiled.experimental));
         sameFrames(compiled.default, compiled.experimental, frames, 'experimental');

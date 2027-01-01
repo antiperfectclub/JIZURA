@@ -160,10 +160,11 @@ const old = audit && load(file => files.includes(file) ?
 const before = old && measure(old, true);
 const after = measure(current);
 const procedural = new Set(['stripes', 'dots', 'sparks', 'xlLadder', 'tyGlyphBody', 'hrDustBeam', 'wzUroko']);
-// Guard policy: useDup conversions are native by default and fall back only when the
-// host profile disables duplicator/subMesh. The older experimentalDecor recipes above
-// (except stripes, which was already default-on) still require explicit opt-in.
-const defaultOn = new Set(['stripes', 'hrDrips', 'hzFootprints', 'hzCobweb', 'hzFilmDirt',
+// Guard policy: every decor-pack conversion is native by default (useNativeDecor)
+// and falls back only when the host profile disables duplicator/subMesh. Only the
+// requested pack (xlLadder, tyGlyphBody) still requires experimentalDecor opt-in.
+const defaultOn = new Set(['stripes', 'dots', 'sparks', 'hrDustBeam', 'wzUroko',
+  'hrDrips', 'hzFootprints', 'hzCobweb', 'hzFilmDirt',
   'knSpeedTrail', 'knWordTicks', 'kzImpactTicks', 'kzBounceDot', 'kzChevronRun', 'tzDotLeader']);
 // knWordTicks/kzBounceDot need word timings the assembly context does not supply yet,
 // so their native branch is dormant here and verified by direct invocation instead.
@@ -425,7 +426,7 @@ function stripes(o, reverse) {
   });
 }
 function dots(o) {
-  const a = fixture('dots', {}, o), [g, , exp] = graphs(a), b = bounds(a);
+  const a = fixture('dots', {}, o), [, g, exp] = graphs(a), b = bounds(a); // g = legacy ring, exp = native
   const sc = a.style.schemes[0], radius = Math.max(b.w, b.h) * 0.62 + a.composition.height * 0.04;
   const ring = nodes(g, /Ring dot \d/), rig = g.byId[ring[0].parent], d = duplicates(exp)[0];
   assert.equal(ring.length, 36);
@@ -475,7 +476,7 @@ function leader(o, right) {
   });
 }
 function uroko(o, right, low) {
-  const a = fixture('wzUroko', { right, low, n: 3 }, o), [g, , exp] = graphs(a), b = bounds(a);
+  const a = fixture('wzUroko', { right, low, n: 3 }, o), [, g, exp] = graphs(a), b = bounds(a); // g = legacy triangles, exp = native
   const { height: h, width: w, fps } = a.composition, th = 42 * 0.82;
   const count = Math.min(20, Math.floor(Math.max(210, b.w) / 42)), start = Math.min(0.3, 3 / fps);
   let total = 0;
