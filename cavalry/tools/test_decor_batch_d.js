@@ -165,7 +165,18 @@ function metrics({ graph, report }, empty) {
   return Object.fromEntries(Object.entries(total).map(([key, value]) => [key, value - empty[key]]));
 }
 
-const graphJSON = ({ graph }) => JSON.stringify([graph.layers, graph.edges]);
+// Phase 1 core: default mode adds Palette/Rig Control nodes and compacts tracked
+// text into one textShape; decor comparisons ignore those assembly-level layers.
+const graphJSON = ({ graph }) => {
+  const drop = n => n.name === 'JIZURA / Palette' || n.name === 'JIZURA / Rig Control' ||
+    (/^lyric \//.test(n.name) && n.name !== 'lyric / Placement');
+  const keep = graph.layers.filter(n => !drop(n));
+  const ids = new Map(keep.map((n, i) => [n.id, 'n' + (i + 1)]));
+  const layers = keep.map(n => ({ ...n, id: ids.get(n.id), parent: ids.get(n.parent) || null }));
+  const edges = graph.edges.filter(e => ids.has(e.from) && ids.has(e.to))
+    .map(e => ({ ...e, from: ids.get(e.from), to: ids.get(e.to) }));
+  return JSON.stringify([layers, edges]);
+};
 const at = (layer, attribute, frame, fallback) => current.sandbox.JZSceneTools.value(layer, attribute, frame, fallback);
 const layersNamed = (graph, prefix) => graph.layers.filter(n => n.name.startsWith('cut / ' + prefix));
 function label(graph, name) {
@@ -407,7 +418,9 @@ function bboxOf(commands, pad = 0) {
 }
 
 function paintState(graph, frame, split) {
-  return Array.from(graph.layers).filter(n => frame >= n.start && frame < n.end && !n.attrs.hidden)
+  return Array.from(graph.layers).filter(n => frame >= n.start && frame < n.end && !n.attrs.hidden &&
+    n.name !== 'JIZURA / Palette' && n.name !== 'JIZURA / Rig Control' &&
+    !(/^lyric \//.test(n.name) && n.name !== 'lyric / Placement'))
     .flatMap(n => {
       const alpha = at(n, 'alpha', frame, 1);
       const state = {

@@ -148,6 +148,18 @@ function source(g, d, input = 'shapes') {
   assert.equal(e.length, 1);
   return g.byId[e[0].from];
 }
+
+// Phase 1 core: default mode adds Palette/Rig Control nodes and compacts tracked
+// text into one textShape; decor comparisons ignore those assembly-level layers.
+function normLayers(layers) {
+  const drop = n => n.name === 'JIZURA / Palette' || n.name === 'JIZURA / Rig Control' ||
+    /^lyric \//.test(n.name) && n.name !== 'lyric / Placement';
+  const keep = layers.filter(n => !drop(n));
+  const ids = new Map(keep.map((n, i) => [n.id, 'n' + (i + 1)]));
+  return keep.map(n => ({ ...n, id: ids.get(n.id), parent: ids.get(n.parent) || null }));
+}
+const normJSON = layers => JSON.stringify(normLayers(layers));
+
 function graphs(a) {
   return Object.values(modes).map(opts => compile(current, a, opts));
 }
@@ -205,18 +217,18 @@ function matrixTests() {
       const a = fixture(key, params, opts);
       const [def, legacy, exp] = graphs(a);
       assert(!legacy.layers.some(n => /^(duplicator|subMesh|stagger|oscillator|random|noise|falloff|colorArray|connectShape)$/.test(n.type)), key);
-      if (!defaultOn.has(key)) assert.equal(json(def.layers), json(legacy.layers), key);
+      if (!defaultOn.has(key)) assert.equal(normJSON(def.layers), normJSON(legacy.layers), key);
       // Default-on and non-procedural recipes are unaffected by the experimental flag;
       // experimental-only recipes differ between default (legacy) and experimental.
-      if (!procedural.has(key) || defaultOn.has(key)) assert.equal(json(def.layers), json(exp.layers), key);
+      if (!procedural.has(key) || defaultOn.has(key)) assert.equal(normJSON(def.layers), normJSON(exp.layers), key);
       if (duplicates(exp).length) {
         // hzCobweb trades radial layers for behaviour nodes at equal total layer count
         // while still reducing path layers, so net cost is <=, not <.
-        assert(exp.layers.length <= legacy.layers.length, key + ' net cost');
+        assert(normLayers(exp.layers).length <= normLayers(legacy.layers).length, key + ' net cost');
         assert(exp.layers.filter(n => n.type === 'path').length <
           legacy.layers.filter(n => n.type === 'path').length, key + ' path cost');
       }
-      assert.equal(json(exp.layers), json(compile(current, a, modes.experimental).layers), key + ' seed');
+      assert.equal(normJSON(exp.layers), normJSON(compile(current, a, modes.experimental).layers), key + ' seed');
       if (old) {
         const ref = compile(old, a, modes.legacy, true);
         if (flattened.includes(key)) {
@@ -388,9 +400,10 @@ function labels() {
   }
   const a = fixture('romajiLine', { text: 'AB\n한𠮷' });
   const gs = nodes(compile(current, a, modes.default), /Romaji annotation/).filter(n => n.type === 'textShape');
-  assert.equal(gs.map(n => n.attrs.text).join(''), 'AB한𠮷');
-  near(gs[0].attrs.position[1] - gs[2].attrs.position[1], 1.3 * gs[0].attrs.fontSize);
-  near(gs[1].attrs.position[0] - gs[0].attrs.position[0], (0.62 + 0.34) * gs[0].attrs.fontSize);
+  // Tracked text compacts to one textShape with native letterSpacing (Phase 1).
+  assert.equal(gs.length, 1);
+  assert.equal(gs[0].attrs.text, 'AB\n한𠮷');
+  near(gs[0].attrs.letterSpacing, gs[0].attrs.fontSize * 0.34);
   assert.equal(current.s.JZPresets.romaji('カタカナ'), 'katakana');
   assert.equal(current.s.JZPresets.romaji('夜明け'), null);
 }

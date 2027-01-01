@@ -205,8 +205,13 @@ function addTextures(graph,comp,root,sc,tex,texScale,notices,options){
       var fiberSrc=C.shape(graph,cut,'Style / Paper fiber source',root,[['M',0,0],['L',fiberLen,0]],
         {stroke:sc.sub||sc.fg,width:Math.max(1,u),alpha:paperAlpha});
       graph.byId[fiberSrc].attrs.hidden=true;
-      C.duplicator(graph,cut,'Style / Paper fiber',root,fiberSrc,'randomDistribution',
-        {'generator.count':64,'generator.size':Math.max(W,H)});
+      var fiberDup=C.duplicator(graph,cut,'Style / Paper fiber',root,fiberSrc,'randomDistribution',
+        {'generator.count':64,'generator.size':[W,H],'generator.randomSeed':701|0});
+      var hpP=options&&options.hostProfile||{};
+      if(hpP.random!==false){
+        C.randomBehaviour(graph,cut,'Style / Paper fiber rotation',root,-180,180,702,fiberDup,'shapeRotation');
+        C.randomBehaviour(graph,cut,'Style / Paper fiber scale',root,0.4,1.4,703,fiberDup,'shapeScale');
+      }
     } else {
       var fibers=[];
       for(var i=0;i<64;i++){
@@ -225,7 +230,7 @@ function addTextures(graph,comp,root,sc,tex,texScale,notices,options){
       var grainSrc=C.shape(graph,cut,'Style / Film grain source',root,G.rect(-sz/2,-sz/2,sz,sz),{fill:sc.fg,alpha:grainAlpha});
       graph.byId[grainSrc].attrs.hidden=true;
       gid=C.duplicator(graph,cut,'Style / Film grain',root,grainSrc,'randomDistribution',
-        {'generator.count':96,'generator.size':Math.min(W,H)*0.95});
+        {'generator.count':96,'generator.size':[W*0.95,H*0.95],'generator.randomSeed':907|0});
     } else {
       var dots=[];
       for(var j=0;j<96;j++){
@@ -234,9 +239,18 @@ function addTextures(graph,comp,root,sc,tex,texScale,notices,options){
       }
       gid=C.shape(graph,cut,'Style / Film grain',root,dots,{fill:sc.fg,alpha:grainAlpha});
     }
-    for(var f=0;f<comp.frameCount;f+=Math.max(1,Math.round(comp.fps/12))){
-      graph.key(gid,'position.x',f,(N.random(907,f,3)-0.5)*24*u,2);
-      graph.key(gid,'position.y',f,(N.random(907,f,4)-0.5)*24*u,2);
+    var hp=options&&options.hostProfile||{};
+    if(useDup&&hp.noise!==false){
+      /* Procedural grain drift: Noise behaviours instead of baked position keys. */
+      C.noiseBehaviour(graph,cut,'Style / Film grain drift x',root,
+        {frequency:12,amplitude:12*u,randomSeed:907},gid,'position.x');
+      C.noiseBehaviour(graph,cut,'Style / Film grain drift y',root,
+        {frequency:12,amplitude:12*u,randomSeed:908},gid,'position.y');
+    } else {
+      for(var f=0;f<comp.frameCount;f+=Math.max(1,Math.round(comp.fps/12))){
+        graph.key(gid,'position.x',f,(N.random(907,f,3)-0.5)*24*u,2);
+        graph.key(gid,'position.y',f,(N.random(907,f,4)-0.5)*24*u,2);
+      }
     }
     notices.push('style.texture.grain built as editable '+(useDup?'grain Duplicator':'seeded grain geometry'));
   }
@@ -254,6 +268,25 @@ function compile(a,options){
   var ghostAmt=chromaScale*(a.style.ghost==null?0:N.finite(a.style.ghost,'style.ghost'));
   var glowAmt=(a.style.glow==null?0:N.finite(a.style.glow,'style.glow'))*texScale;
   var graph=new G.Graph(a.composition), root=graph.add('null','JIZURA / '+(a.title||''),null,0,a.composition.frameCount,{});
+  /* Global palette + rig control: one editable Color Array for the scheme colours and
+     one master Null carrying the global knobs, instead of static hex copies only. */
+  var paletteId=null,rigId=null;
+  var hp0=options.hostProfile||{};
+  if(hp0.palette!==false&&hp0.duplicator!==false){
+    var sc0=a.style.schemes[0], paletteColors=[];
+    ['bg','fg','sub','dim','ink','accent','accent2','ghostA','ghostB'].forEach(function(k){
+      if(typeof sc0[k]==='string'&&paletteColors.indexOf(sc0[k])<0)paletteColors.push(sc0[k]);
+    });
+    paletteId=C.colorArray(graph,{start:0,end:a.composition.frameCount},'JIZURA / Palette',root,paletteColors,null,null);
+  }
+  if(hp0.rigControl!==false){
+    rigId=C.rigControl(graph,{start:0,end:a.composition.frameCount},'JIZURA / Rig Control',root,{
+      motionScale:fx.motion==null?0.7:fx.motion,
+      beatIntensity:fx.beat==null?1:fx.beat,
+      chromaAmount:chromaScale,
+      paletteIndex:0
+    });
+  }
   var cutsRoot=graph.add('null','JIZURA / Cuts',root,0,a.composition.frameCount,{});
   var built={}, notices=[], contexts=[], fxCounter=0;
   report.notices=notices;
@@ -278,10 +311,13 @@ function compile(a,options){
   a.cuts.forEach(function(cut){
     var firstLayer=graph.layers.length;
     var P=cut.presets||{},group=graph.add('null',cut.id,cutsRoot,cut.start,cut.end,{}),sc=a.style.schemes[P.scheme||0]||a.style.schemes[0];
-    var outer=graph.add('null',cut.id+' / Camera Rotation',group,cut.start,cut.end,{});
-    var stretch=graph.add('null',cut.id+' / Camera Stretch',outer,cut.start,cut.end,{});
-    var cam=graph.add('null',cut.id+' / Camera',stretch,cut.start,cut.end,{});
-    var ctx={graph:graph,assembly:a,cut:cut,comp:a.composition,parent:cam,rig:cam,camOuter:outer,camStretch:stretch,sc:sc,options:options,texts:[],sceneRoot:root};
+    /* Lazy camera rig: cuts without camera motion get no Camera nulls at all;
+       the cut group itself is the parent. Camera recipes require the full rig. */
+    var camName=name(P.cam), needsCam=!!(camName&&camName!=='none'&&camName!=='still');
+    var outer=needsCam?graph.add('null',cut.id+' / Camera Rotation',group,cut.start,cut.end,{}):null;
+    var stretch=needsCam?graph.add('null',cut.id+' / Camera Stretch',outer,cut.start,cut.end,{}):null;
+    var cam=needsCam?graph.add('null',cut.id+' / Camera',stretch,cut.start,cut.end,{}):group;
+    var ctx={graph:graph,assembly:a,cut:cut,comp:a.composition,parent:cam,rig:cam,camOuter:outer,camStretch:stretch,sc:sc,options:options,texts:[],sceneRoot:root,palette:paletteId,rigControl:rigId};
     if(cut.background)C.shape(graph,cut,cut.id+' / Background',group,G.rect(-a.composition.width/2,-a.composition.height/2,a.composition.width,a.composition.height),cut.background);
     dispatch('bg',P.bg,ctx);
     dispatch('layout',cut.layoutInstruction||{name:cut.source.layout},ctx);

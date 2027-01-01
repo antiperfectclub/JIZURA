@@ -248,7 +248,10 @@ function glyphLayoutMatches(node, options) {
 function tryCompactText(graph, cut, node, parent, options, sampler) {
   var hp = options && options.hostProfile || {};
   if (hp.subMesh === false) return null;
-  var tracked = Math.abs(node.track || 0) > EPS && hp.compactTracked !== true;
+  /* Tracked text compacts too: textSubMesh maps node.track to native letterSpacing,
+     and glyphLayoutMatches already proves the payload sits at the tracked positions.
+     Hosts whose letterSpacing path is unverified can opt out with compactTracked:false. */
+  var tracked = Math.abs(node.track || 0) > EPS && hp.compactTracked === false;
   if (node.vertical || !hasUniformHorizontalGlyphs(node) || !glyphLayoutMatches(node, options) ||
       tracked ||
       (node._jzPost && node._jzPost.length) || (node._jzTwins && node._jzTwins.length)) return null;

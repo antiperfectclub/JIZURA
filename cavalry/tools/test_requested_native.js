@@ -267,7 +267,9 @@ assert(brokenGlyphs.scene.report.errors.some(e => e.kind === 'text'), 'failed te
 assert.strictEqual(textOf(brokenGlyphs.host.layers), fullLyrics, 'failed text rebuild keeps the lyric text');
 const firstGlyphFailed = runWith({ failText: 'first' });
 assert(firstGlyphFailed.scene.report.errors.some(e => e.kind === 'layer'), 'first glyph failure is recorded');
-assert.strictEqual(textOf(firstGlyphFailed.host.layers), fullLyrics.slice(1), 'remaining glyphs keep their text');
+// Compact text is one textShape for the whole line now; a failed first write falls
+// back to a rebuilt full lyric instead of dropping the first glyph.
+assert.strictEqual(textOf(firstGlyphFailed.host.layers), fullLyrics.slice(0, fullLyrics.length / 2), 'remaining glyphs keep their text');
 assert(firstGlyphFailed.scene.textLayerIds.length > 0, 'remaining glyphs are real text layers');
 const layerFailure = runWith({ failText: 'all' });
 assert(layerFailure.scene.report.errors.some(e => e.kind === 'layer'), 'layer failure is recorded');

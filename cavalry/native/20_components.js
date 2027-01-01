@@ -340,6 +340,38 @@ function colorArray(graph,cut,name,parent,colors,targetId,targetInput) {
   if(targetId&&targetInput)graph.connect(id,'id',targetId,targetInput);
   return id;
 }
+/* Spring Behaviour helper (elastic/bounce entrances without per-frame baking).
+   Host node type/ports are unverified: callers gate on hostProfile.spring !== false
+   and keep a keyframed fallback. */
+function spring(graph,cut,name,parent,attrs,targetId,targetInput) {
+  var id=graph.add('spring',name,parent,cut.start,cut.end,attrs||{});
+  if(targetId&&targetInput)graph.connect(id,'id',targetId,targetInput);
+  return id;
+}
+/* Magic Easing utility helper: two keys + easing curve instead of baked frames.
+   Same host-verification caveat as spring; gate on hostProfile.magicEasing !== false. */
+function magicEasing(graph,cut,name,parent,attrs,targetId,targetInput) {
+  var id=graph.add('magicEasing',name,parent,cut.start,cut.end,attrs||{});
+  if(targetId&&targetInput)graph.connect(id,'id',targetId,targetInput);
+  return id;
+}
+/* Value / Math utility helpers for rig wiring (motionScale, beatIntensity, ...). */
+function valueNode(graph,cut,name,parent,initial) {
+  return graph.add('value',name,parent,cut.start,cut.end,{value:initial==null?0:initial});
+}
+function mathNode(graph,cut,name,parent,attrs,targetId,targetInput) {
+  var id=graph.add('math',name,parent,cut.start,cut.end,attrs||{});
+  if(targetId&&targetInput)graph.connect(id,'id',targetId,targetInput);
+  return id;
+}
+/* Master rig control: one Null exposing the global JIZURA knobs as editable attrs.
+   Recipes read these at compile time today; the node is the host-side anchor users
+   can keyframe, and future behaviour wiring connects from here. */
+function rigControl(graph,cut,name,parent,knobs) {
+  var attrs={};
+  Object.keys(knobs||{}).forEach(function(k){attrs[k]=knobs[k];});
+  return graph.add('null',name,parent,cut.start,cut.end,attrs);
+}
 /* Clone a null root and every descendant, including behaviour/deformer edges inside the subtree.
    Treatments use this so a compacted textShape keeps its Sub-Mesh and Stagger instead of being
    copied as a bare, un-animated text layer. */
@@ -370,5 +402,6 @@ function cloneSubtree(graph,rootId,label,parentId) {
 }
 return {text:text,textSubMesh:textSubMesh,glyphs:glyphs,font:font,sample:sample,shape:shape,duplicator:duplicator,stagger:stagger,oscillator:oscillator,
   falloff:falloff,noiseBehaviour:noiseBehaviour,randomBehaviour:randomBehaviour,connectShape:connectShape,
+  spring:spring,magicEasing:magicEasing,valueNode:valueNode,mathNode:mathNode,rigControl:rigControl,
   gridDuplicator:gridDuplicator,pickColor:pickColor,colorArray:colorArray,cloneSubtree:cloneSubtree};
 })(JZNative,JZGraph);
