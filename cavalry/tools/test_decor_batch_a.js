@@ -144,10 +144,10 @@ function valueAt(layer, attr, frame) {
   return candidates.length ? track[candidates[0]].value : layer.attrs[attr];
 }
 
-function assertReticleMerge(sandbox) {
+function assertReticleMerge(sandbox, headSandbox) {
   const input = assembly('reticle', {}, 1920, 1080, 30, 0, 1, 'light', 'reticle proof', false);
   const merged = compileResult(sandbox, input, {});
-  const legacy = compileResult(sandbox, input, { hostProfile: { duplicator: false, subMesh: false } });
+  const legacy = compileResult(headSandbox, input, { hostProfile: { duplicator: false, subMesh: false } });
   const mergedArcs = merged.graph.layers.filter(n => n.name.endsWith('/ Reticle arcs'));
   const legacyArcs = legacy.graph.layers.filter(n => /\/ Reticle arc \d$/.test(n.name));
   const mergedRecipe = merged.graph.layers.filter(n => n.name.startsWith('batch-a-cut / Reticle'));
@@ -174,15 +174,18 @@ function assertReticleMerge(sandbox) {
   }
   const outsideMerged = mergedRecipe.filter(n => n !== mergedArc).map(n => n.name);
   const outsideLegacy = legacyRecipe.filter(n => !legacyArcs.includes(n)).map(n => n.name);
-  assert.deepStrictEqual(outsideMerged, outsideLegacy, 'reticle layer order around arc paths');
+  assert.strictEqual(JSON.stringify(outsideMerged), JSON.stringify(outsideLegacy), 'reticle layer order around arc paths');
   const mergedIndex = mergedRecipe.indexOf(mergedArc);
   const legacyIndex = legacyRecipe.indexOf(legacyArcs[0]);
   assert.strictEqual(mergedIndex, legacyIndex, 'reticle arc insertion order');
   const fps = input.composition.fps;
   const frames = Array.from({ length: input.composition.frameCount }, (_, f) => f);
+  const envContext = { assembly: input, cut: input.cuts[0], comp: input.composition, preset: { params: {} } };
   let lowEven = false, lowOdd = false, locked = false;
   frames.forEach(frame => {
-    const lock = sandbox.JZRecipeTools.E.outExpo(Math.max(0, Math.min(1, (frame / fps) / 0.6)));
+    const env = sandbox.JZRecipeTools.env(envContext, frame);
+    assert.strictEqual(env.step, undefined, 'HEAD environment does not define env.step');
+    const lock = sandbox.JZRecipeTools.E.outExpo(Math.max(0, Math.min(1, env.lt / 0.6)));
     if (lock <= 0.97) {
       if (frame % 2 === 0) lowEven = true;
       else lowOdd = true;
@@ -191,6 +194,10 @@ function assertReticleMerge(sandbox) {
       assert.strictEqual(valueAt(rig, attr, frame), valueAt(legacyRig, attr, frame), `reticle rig ${attr}@${frame}`);
     }
     const mergedAlpha = valueAt(mergedArc, 'alpha', frame);
+    const on = lock > 0.97 || env.step % 2 === 0;
+    const expectedAlpha = Math.max(0, Math.min(1, env.lt / 0.12)) *
+      (1 - sandbox.JZRecipeTools.E.inCubic(env.pOut)) * (on ? 1 : 0.5);
+    assert.strictEqual(mergedAlpha, expectedAlpha, `reticle merged alpha must match HEAD sampler@${frame}`);
     legacyArcs.forEach((arc, idx) => {
       assert.strictEqual(valueAt(arc, 'alpha', frame), mergedAlpha, `reticle alpha arc ${idx}@${frame}`);
       for (const attr of ['stroke.strokeColor', 'stroke.width', 'material.materialColor']) {
@@ -230,7 +237,7 @@ for (const mode of ['default', 'legacy', 'experimental']) {
     : mode === 'experimental' ? { hostProfile: { experimentalDecor: true } } : {};
   emptyBaseline[mode] = metrics(compileResult(current, emptyA, options));
 }
-const reticleFrameChecks = assertReticleMerge(current);
+const reticleFrameChecks = assertReticleMerge(current, baseline);
 
 let checks = reticleFrameChecks;
 const fixtureModes = [
@@ -286,6 +293,11 @@ const auditSpec = {
 };
 assert.deepStrictEqual(Object.keys(auditSpec).sort(), names.map(n => n.key).sort(),
   'every recipe needs an explicit evidence-based audit classification');
+const auditNotes = {
+  reticle: 'Pre-existing, intentionally unchanged: R.env does not define env.step, so env.step % 2 is false; arcs stay at half alpha until lock > 0.97. Reticle core reads the same undefined field with its own fallback.',
+  glitchRects: 'Pre-existing, intentionally unchanged: R.env does not define env.step, so the hash-based per-frame visibility expression receives undefined rather than a frame index.',
+  speedCorner: 'Pre-existing, intentionally unchanged: R.env does not define env.step, so the seeded jitter expression receives undefined rather than a frame index.'
+};
 
 const recipes = [];
 for (const item of names) {
@@ -343,7 +355,7 @@ for (const item of names) {
 
   const [category, verdict, replacement] = auditSpec[item.key];
 
-  recipes.push({
+  recipes.push(Object.assign({
     key: item.key,
     file: 'cavalry/packs/p_decor_core1.js',
     line: item.line,
@@ -358,7 +370,7 @@ for (const item of names) {
     verdict,
     replacementOrReason: replacement,
     verificationState: 'graph-verified / host-unverified / render-unverified'
-  });
+  }, auditNotes[item.key] ? { note: auditNotes[item.key] } : {}));
   checks++;
 }
 

@@ -165,7 +165,6 @@ reg('reticle', 'front', function (c) {
   });
   function sampleArcs(f) {
     var env = R.env(c, f);
-    env.step = f - c.cut.origin;
     var lock = E.outExpo(cl(env.lt / 0.6));
     var on = lock > 0.97 || env.step % 2 === 0;
     return { alpha: cl(env.lt / 0.12) * outE(env) * (on ? 1 : 0.5) };
