@@ -1192,6 +1192,26 @@ reg('twinkle', 'front', function (c) {
   var seed = H.p(P, 'seed', c.cut.seed || 137), K = Math.min(7, 3 + (H.p(P, 'n', 1) | 0) + (P.big ? 1 : 0));
   var pad = 16 * u + bb.h * 0.12, X0 = bb.x0 - pad, X1 = bb.x1 + pad, Y0 = bb.y0 - pad, Y1 = bb.y1 + pad;
   var per = 2 * (X1 - X0 + Y1 - Y0), created = 0;
+  var useNative = useNativeDecor(c);
+  if (useNative && K >= 5) {
+    var radius = 20 * u, pts = glintPts(0, 0, radius, radius * 0.2, 0)
+      .map(function (pt, j) { return [j ? 'L' : 'M', pt[0], -pt[1]]; }).concat([['Z']]);
+    var rig = c.graph.add('null', c.cut.id + ' / Twinkle rig', c.parent, c.cut.start, c.cut.end, {});
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Twinkle source', rig, pts, { fill: sc.fg, alpha: 1 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Twinkles', rig, src, 'randomDistribution', {
+      'generator.count': K, 'generator.size': [W * 0.9, Hh * 0.9], 'generator.randomSeed': seed
+    });
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Twinkle scale', rig, 0.55, 1.15, seed, dup, 'shapeScale');
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Twinkle rotation', rig, -12, 12, seed + 1, dup, 'shapeRotation');
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Twinkle palette', rig, [sc.accent, sc.fg], dup, 'colors');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Twinkle reveal', dup, 0, K * 0.08 * c.comp.fps, dup, 'shapeTimeOffset');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / Twinkle pulse', rig,
+      { frequency: 0.8, amplitude: 0.35, offset: 0.65 }, dup, 'shapeScale');
+    C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
+      return { alpha: outE(R.env(c, f)) };
+    });
+  } else {
   for (var i = 0; i < K; i++) {
     (function (idx) {
       var t = (idx + R.random(seed, idx, 1) * 0.6) / K * per, x, y;
@@ -1215,6 +1235,7 @@ reg('twinkle', 'front', function (c) {
       });
       created++;
     })(i);
+  }
   }
   return { count: created };
 });
