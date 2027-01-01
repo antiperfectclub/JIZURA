@@ -1,8 +1,5 @@
-/*
- * Native editable decoration geometry using Cavalry Duplicator + Stagger where patterns repeat.
- * xlLadder and tyGlyphBody replace per-rung / per-rule loops with linearDistribution Duplicators.
- */
-(function (N, C, G, R, V) {
+/* Discrete reference timing by default. Approximate duplicators require explicit opt-in. */
+(function (N, C, G, R, V, H) {
 'use strict';
 
 function register(key, build, differences) {
@@ -14,7 +11,10 @@ function register(key, build, differences) {
   });
 }
 
-function useDup(c) { return !(c.options && c.options.hostProfile && c.options.hostProfile.duplicator === false); }
+function useExperimentalNativeDecor(c) {
+  var hp = c.options && c.options.hostProfile;
+  return !!(hp && hp.experimentalDecor === true && hp.duplicator !== false && hp.subMesh !== false);
+}
 
 function alpha(c, frame, delay) {
   var t = (frame - c.cut.origin) / c.comp.fps;
@@ -35,15 +35,22 @@ function resolvedFont(c, node, role) {
   return f;
 }
 
-function label(c, key, text, x, y, size, role, color, delay) {
+function label(c, key, text, x, y, size, role, color, delay, track, align) {
   if (!text) throw new Error('Empty decoration label ' + key);
   var source = c.cut.nodes[0];
   if (!source) throw new Error('Decoration requires a resolved font');
   var node = {
     id: c.cut.id + '/' + key, text: String(text), font: resolvedFont(c, source, role),
     x: x, y: y, size: size, sx: 1, rotation: 0, delayFrames: 0,
-    track: 0, lead: 1.3, align: 'center', color: color
+    track: track, lead: 1.3, align: align, color: color
   };
+  // These labels animate as a unit. Preserve explicit line breaks and leading via C.text.
+  if (node.text.indexOf('\n') < 0) {
+    var id = H.addText(c, key, node.text, x, y, size, { font: node.font, align: align, color: color },
+      function (env, frame) { return { alpha: alpha(c, frame, delay) }; });
+    c.graph.byId[id].attrs.letterSpacing = track * size;
+    return [id];
+  }
   return C.text(c.graph, c.cut, node, c.parent, c.options, function (state, glyph, glyphs, frame) {
     state.a *= alpha(c, frame, delay);
   });
@@ -105,7 +112,8 @@ register('romajiLine', function (c) {
   var y = P.up ? b.y0 - size * 1.8 : b.y1 + size * 1.8;
   y = R.clamp(y, size, c.comp.height - size);
   var text = P.upper === false ? String(reading) : String(reading).toUpperCase();
-  label(c, 'Romaji annotation', text, b.cx, y, size, 'mono', c.sc.sub, 0.18);
+  // The reference centers the final tracked run about the lyric, with a body-font variant.
+  label(c, 'Romaji annotation', text, b.cx, y, size, (P.v | 0) % 2 ? 'body' : 'mono', c.sc.sub, 0.18, 0.34, 'center');
   var rule = line(c, 'Romaji leader', [[b.x0, y - size * 0.9], [b.x1, y - size * 0.9]],
     c.sc.sub, Math.max(1, size * 0.06), 0.1);
   return { rule: rule, text: text };
@@ -179,14 +187,12 @@ register('xlLadder', function (c) {
     });
   });
 
-  if (useDup(c)) {
-    /* 1 rung source + 1 linearDistribution Duplicator + 1 Stagger replaces up to 111 rung layers. */
+  if (useExperimentalNativeDecor(c) && n + 1 > 3) {
+    // Approximation only. Linear time offsets cannot encode the two moving cubic bounds.
     var rungPts = [axis(0, -half), axis(0, half)];
-    var rungSrc = V.line(c, 'Ladder rung source', rungPts, c.sc.fg, Math.max(0.5, 1.6 * u), 0.8);
-    V.animate(c, rungSrc, function (env, frame) {
-      var q = phase(frame);
-      return { alpha: q.e > 0.01 ? q.o * 0.8 : 0 };
-    });
+    var rungSrc = V.line(c, 'Ladder rung source', rungPts, c.sc.fg, Math.max(0.5, 1.6 * u), 1);
+    c.graph.byId[rungSrc].attrs.hidden = true;
+    V.animate(c, rungSrc, function (env) { return { alpha: env.t > 0 ? 1 : 0 }; });
     var mid = local(axis((a0 + a1) / 2, cross));
     var rungDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Ladder rungs', c.parent, rungSrc, 'linearDistribution', {
       'generator.count': n + 1,
@@ -194,8 +200,8 @@ register('xlLadder', function (c) {
       'generator.direction': vertical ? 1 : 0,
       position: [mid[0], -mid[1]]
     });
-    var staggerSpan = -Math.round(0.6 * c.comp.fps);
-    C.stagger(c.graph, c.cut, c.cut.id + ' / Ladder rung reveal', rungDup, staggerSpan, 0, rungDup, 'shapeTimeOffset');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / Ladder rung reveal', rungDup, 0, 0.6 * c.comp.fps, rungDup, 'shapeTimeOffset');
+    V.animate(c, rungDup, function (env, frame) { return { alpha: 0.8 * phase(frame).o }; });
   } else {
     for (var i = 0; i <= n; i++) {
       (function (index) {
@@ -228,7 +234,7 @@ register('xlLadder', function (c) {
   }
   return { rungs: n + 1, litRungs: 3 };
 }, [
-  'Rungs use 1 linearDistribution Duplicator + shapeTimeOffset Stagger instead of per-rung layers.'
+  'Experimental rungs use linear delay and common fade, without the cubic reveal or front-to-back retraction.'
 ]);
 
 register('tyGlyphBody', function (c) {
@@ -269,23 +275,26 @@ register('tyGlyphBody', function (c) {
     return id;
   }
 
-  if (useDup(c)) {
-    var cx = (b.x0 + b.x1) / 2 - W / 2;
-    var spanFrames = -Math.round(n * 0.015 * c.comp.fps);
-    if (b.y0 - gap > margin) {
-      var upSrc = rule('Glyph body upper source', [W / 2, H / 2], [W / 2, H / 2 + (margin - (b.y0 - gap))], 0, 0.7);
-      var upDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Glyph body upper divisions', c.parent, upSrc, 'linearDistribution', {
-        'generator.count': n + 1, 'generator.size': bw, 'generator.direction': 0, position: [cx, H / 2 - (b.y0 - gap)]
+  if (useExperimentalNativeDecor(c) && n + 1 > 3) {
+    // Follow C.textSubMesh's positive delay convention, preserving fractional frames.
+    // Only entry scale is time-shifted. A single alpha track fades every copy together.
+    function divisions(side, y, to) {
+      var name = 'Glyph body ' + side;
+      var src = V.line(c, name + ' source', [[0, 0], [0, to - y]], c.sc.sub, width, 1);
+      c.graph.byId[src].attrs.hidden = true;
+      V.animate(c, src, function (env) {
+        var q = R.E.outExpo(env.t / 0.7);
+        return { 'scale.x': q, 'scale.y': q };
       });
-      C.stagger(c.graph, c.cut, c.cut.id + ' / Glyph body upper stagger', upDup, spanFrames, 0, upDup, 'shapeTimeOffset');
-    }
-    if (b.y1 + gap < H - margin) {
-      var loSrc = rule('Glyph body lower source', [W / 2, H / 2], [W / 2, H / 2 + (H - margin - (b.y1 + gap))], 0, 0.7);
-      var loDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Glyph body lower divisions', c.parent, loSrc, 'linearDistribution', {
-        'generator.count': n + 1, 'generator.size': bw, 'generator.direction': 0, position: [cx, H / 2 - (b.y1 + gap)]
+      var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / ' + name + ' divisions', c.parent, src, 'linearDistribution', {
+        'generator.count': n + 1, 'generator.size': bw, 'generator.direction': 0, position: [b.cx - W / 2, H / 2 - y]
       });
-      C.stagger(c.graph, c.cut, c.cut.id + ' / Glyph body lower stagger', loDup, spanFrames, 0, loDup, 'shapeTimeOffset');
+      C.stagger(c.graph, c.cut, c.cut.id + ' / ' + name + ' stagger', dup, 0, n * 0.015 * c.comp.fps, dup, 'shapeTimeOffset');
+      V.animate(c, dup, function (env) { return { alpha: 0.45 * (1 - R.E.inCubic(env.pOut)) }; });
+      created += n + 1;
     }
+    if (b.y0 - gap > margin) divisions('upper', b.y0 - gap, margin);
+    if (b.y1 + gap < H - margin) divisions('lower', b.y1 + gap, H - margin);
   } else {
     for (var i = 0; i <= n; i++) {
       var x = R.mix(b.x0, b.x1, i / n);
@@ -303,19 +312,19 @@ register('tyGlyphBody', function (c) {
     if (b.x1 + gap < W - margin) rule('Glyph body right ' + index, [b.x1 + gap, y], [W - margin, y], 0.1, 0.8);
   });
 
-  if (!created) throw new Error('tyGlyphBody has no drawable outside divisions');
+  if (!created) return { intentionalSkip: true, reason: 'No outside margin for glyph-body rules' };
 
   var size = Math.max(8, Math.min(24, Math.min(W, H) * 0.019)) * 0.75;
   if (P.labels !== false && b.y0 - gap > margin + size * 2) {
     label(c, 'Glyph body dimensions',
       String(count).padStart(2, '0') + ' / W' + Math.round(bw / k),
       b.x0 + 4 * k, b.y0 - gap - size * 0.8,
-      size, 'mono', c.sc.accent, 0.1);
+      size, 'mono', c.sc.accent, 0.1, 0.12, 'left');
   }
   return { rules: created, divisions: n };
 }, [
-  'Upper and lower divisions use linearDistribution Duplicator + shapeTimeOffset Stagger.'
+  'Experimental divisions use fractional frame delays. Host delay order and interpolation are unverified.'
 ]);
 
 JZPresets.romaji = romaji;
-})(JZNative, JZComponents, JZGraph, JZRecipeTools, JZRecipeComponents);
+})(JZNative, JZComponents, JZGraph, JZRecipeTools, JZRecipeComponents, JZHelpers);
