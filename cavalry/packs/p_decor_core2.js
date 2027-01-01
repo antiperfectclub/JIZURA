@@ -339,7 +339,8 @@ reg('momiji', 'front', function (c) {
   var seed = H.p(P, 'seed', c.cut.seed || 43), Nn = 4 + (H.p(P, 'n', 1) | 0) + (P.big ? 1 : 0);
   var ac = acc(c), cols = [ac, H.mixHex(ac, sc.fg, 0.3), H.mixHex(ac, sc.bg, 0.3)];
   var useNative = useNativeDecor(c);
-  if (useNative && Nn >= 5) {
+  // The native rig uses eight nodes, so only larger leaf counts reduce layers.
+  if (useNative && Nn >= 9) {
     var L = 54 * u, leafCmds = MAPLE.map(function (pt, j) { return [j ? 'L' : 'M', pt[0] * L, -pt[1] * L]; }).concat([['Z']]);
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Momiji source', c.parent, leafCmds, { fill: cols[0], alpha: 0.92 });
     c.graph.byId[src].attrs.hidden = true;
