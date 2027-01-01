@@ -753,7 +753,6 @@ reg('xlWingLines', function (c) {
       var colors = [];
       for (var ci = 0; ci < K; ci++) colors.push(P.accent && ci === accentIdx ? acc(c) : col);
       C.colorArray(c.graph, c.cut, c.cut.id + ' / xlWing palette ' + sd, c.parent, colors, dup, 'colors');
-      C.stagger(c.graph, c.cut, c.cut.id + ' / xlWing reveal ' + sd, dup, 0, (K - 1) * 0.05 * c.comp.fps, dup, 'shapeTimeOffset');
       C.sample(c.graph, dup, c.cut.start, c.cut.end, function (f) {
         var q = phaseOf(c, f);
         return { alpha: q.ok ? Math.min(1, q.o * 2) : 0 };
