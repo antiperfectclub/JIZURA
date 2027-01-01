@@ -767,35 +767,14 @@ reg('hzCobweb', 'src/11p_x2_horrorA.js', function (c) {
     var len = R0 * (i === 0 || i === nR - 1 ? 1.12 : rr(0.8, 1.05, s, i, 2));
     ends.push([Math.cos(an) * dx, Math.sin(an) * dy, len]);
   }
-  if (useNativeDecor(c)) {
-    var rig = c.graph.add('null', c.cut.id + ' / hzCobweb spokes rig', c.parent, c.cut.start, c.cut.end, {
-      position: H.toScene(c, ox, oy), rotation: dx < 0 ? -180 : 0
-    });
-    var src = C.shape(c.graph, c.cut, c.cut.id + ' / hzCobweb spoke source', rig,
-      [['M', 0, 0], ['L', R0, 0]], { stroke: col, width: lw, alpha: 1 });
-    c.graph.byId[src].attrs.hidden = true;
-    C.sample(c.graph, src, c.cut.start, c.cut.end, function (f0) {
-      var env = R.env(c, f0);
-      return { alpha: (1 - E.inCubic(env.pOut || 0)) * E.outCubic(cl(env.lt / 0.45)) };
-    });
-    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / hzCobweb spokes', rig, src, 'linearDistribution', {
-      'generator.count': nR, 'generator.size': 0, 'generator.direction': 0
-    });
-    C.stagger(c.graph, c.cut, c.cut.id + ' / hzCobweb spoke rotation', dup,
-      0, dy > 0 ? -90 : 90, dup, 'shapeRotation');
-    C.stagger(c.graph, c.cut, c.cut.id + ' / hzCobweb spoke reveal', dup,
-      0, (nR - 1) * 0.05 * c.comp.fps, dup, 'shapeTimeOffset');
-    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / hzCobweb spoke length', rig, 0.8, 1.12, s, dup, 'shapeScale');
-  } else {
-    for (var j = 0; j < nR; j++) {
-      (function (ii, e0) {
-        var lId = H.line(c, 'hzCobweb rad ' + ii, [[ox, oy], [ox + e0[0] * e0[2], oy + e0[1] * e0[2]]], col, lw, 1);
-        C.sample(c.graph, lId, c.cut.start, c.cut.end, function (f0) {
-          var env = R.env(c, f0), out = 1 - E.inCubic(env.pOut || 0);
-          return { alpha: out * E.outCubic(cl((env.lt - ii * 0.05) / 0.45)) };
-        });
-      })(j, ends[j]);
-    }
+  for (var j = 0; j < nR; j++) {
+    (function (ii, e0) {
+      var lId = H.line(c, 'hzCobweb rad ' + ii, [[ox, oy], [ox + e0[0] * e0[2], oy + e0[1] * e0[2]]], col, lw, 1);
+      C.sample(c.graph, lId, c.cut.start, c.cut.end, function (f0) {
+        var env = R.env(c, f0), out = 1 - E.inCubic(env.pOut || 0);
+        return { alpha: out * E.outCubic(cl((env.lt - ii * 0.05) / 0.45)) };
+      });
+    })(j, ends[j]);
   }
   for (var q = 0; q < 5; q++) {
     (function (qq) {

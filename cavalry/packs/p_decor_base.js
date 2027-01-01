@@ -378,19 +378,6 @@ reg('slash', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc;
   var seed = pNum(P, 'seed', c.cut.seed || 67), n = Math.min(4, Math.max(1, pNum(P, 'n', 1)));
   var L = Math.hypot(W, Hh), ids = [];
-  if (useNativeDecor(c) && n >= 4) {
-    var rig = c.graph.add('null', c.cut.id + ' / Slash rig', c.parent, c.cut.start, c.cut.end, {});
-    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Slash source', rig,
-      [['M', -L / 2, 0], ['L', L / 2, 0]], { stroke: sc.fg, width: 1.4, alpha: 1 });
-    c.graph.byId[src].attrs.hidden = true;
-    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Slashes', rig, src, 'randomDistribution', {
-      'generator.count': n, 'generator.size': [W * 0.4, Hh * 0.4], 'generator.randomSeed': seed
-    });
-    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Slash rotation', rig, -70, -20, seed, dup, 'shapeRotation');
-    C.colorArray(c.graph, c.cut, c.cut.id + ' / Slash palette', rig, [sc.fg, sc.accent], dup, 'colors');
-    C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) { return { alpha: inOut(c, f) }; });
-    return { count: n };
-  } else {
   for (var k = 0; k < n; k++) {
     (function (idx) {
       var angDeg = R.rr(-70, -20, seed, idx, 1);
@@ -417,7 +404,6 @@ reg('slash', 'front', function (c) {
     })(k);
   }
   return { count: ids.length };
-  }
 });
 
 /* 12. sparks (front) */
@@ -425,7 +411,7 @@ reg('sparks', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc;
   var seed = pNum(P, 'seed', c.cut.seed || 73), n = Math.min(14, Math.max(1, pNum(P, 'n', 6)));
   var ids = [];
-  if (useNativeDecor(c) && n >= 4) {
+  if (useNativeDecor(c) && n >= 7) {
     var u = H.decU(c), rad = Hh * 0.0275, cmds = [];
     for (var a = 0; a < 4; a++) {
       var an = a * Math.PI / 4;
