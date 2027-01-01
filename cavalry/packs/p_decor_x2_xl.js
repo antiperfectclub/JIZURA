@@ -733,10 +733,33 @@ reg('xlWingLines', function (c) {
   var P = c.preset.params || {}, bb = H.decBB(c), u = H.decU(c);
   var ax = axesOf(c, bb), col = colOf(c, P), m = H.decMG(c) * 0.5, mid = (ax.C0 + ax.C1) / 2, sp = ax.C1 - ax.C0, len = ax.L1 - ax.L0;
   var K = 5, gc = cl(sp / 6, 9 * u, 22 * u), sym = (H.p(P, 'v', 0) | 0) % 2 === 1;
-  var count = 0;
+  var count = 0, useNative = useNativeDecor(c);
   [-1, 1].forEach(function (sd) {
     var base = (sd < 0 ? ax.L0 : ax.L1) + sd * 16 * u, room = sd < 0 ? base - m : ax.AM - m - base;
     var Lm = Math.min(room, len * 0.25 + 70 * u, 260 * u); if (Lm < 22 * u) return;
+    if (useNative && K >= 5) {
+      var firstC = mid + (ax.vert ? -2 : 2) * gc, p0 = ax.M(base, firstC);
+      var line = ax.vert ? [['M', 0, 0], ['L', 0, -sd * Lm]] : [['M', 0, 0], ['L', sd * Lm, 0]];
+      var src = C.shape(c.graph, c.cut, c.cut.id + ' / xlWing source ' + sd, c.parent, line, {
+        stroke: col, width: 3.2 * u, alpha: 1
+      });
+      c.graph.byId[src].attrs.position = H.toScene(c, p0[0], p0[1]);
+      c.graph.byId[src].attrs.hidden = true;
+      var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / xlWing row ' + sd, c.parent, src, 'linearDistribution', {
+        'generator.count': K, 'generator.size': (K - 1) * gc, 'generator.direction': ax.vert ? 0 : 1
+      });
+      C.stagger(c.graph, c.cut, c.cut.id + ' / xlWing lengths ' + sd, dup, 0.32, 1, dup, 'shapeScale');
+      var accentIdx = sym ? 2 : 0;
+      var colors = [];
+      for (var ci = 0; ci < K; ci++) colors.push(P.accent && ci === accentIdx ? acc(c) : col);
+      C.colorArray(c.graph, c.cut, c.cut.id + ' / xlWing palette ' + sd, c.parent, colors, dup, 'colors');
+      C.stagger(c.graph, c.cut, c.cut.id + ' / xlWing reveal ' + sd, dup, 0, (K - 1) * 0.05 * c.comp.fps, dup, 'shapeTimeOffset');
+      C.sample(c.graph, dup, c.cut.start, c.cut.end, function (f) {
+        var q = phaseOf(c, f);
+        return { alpha: q.ok ? Math.min(1, q.o * 2) : 0 };
+      });
+      count += K;
+    } else {
     for (var i = 0; i < K; i++) {
       (function (idx) {
         var f = sym ? 1 - Math.abs(idx - 2) * 0.3 : 1 - idx * 0.17;
@@ -752,6 +775,7 @@ reg('xlWingLines', function (c) {
         });
         if (id) count++;
       })(i);
+    }
     }
   });
   return { count: count };
