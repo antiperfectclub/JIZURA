@@ -527,7 +527,6 @@ reg('xlNestBracket', function (c) {
 reg('xlRepeatBars', function (c) {
   var P = c.preset.params || {}, bb = H.decBB(c), u = H.decU(c);
   var ax = axesOf(c, bb), col = colOf(c, P), mid = (ax.C0 + ax.C1) / 2, sp = ax.C1 - ax.C0, hh = sp / 2 + 8 * u, m = H.decMG(c) * 0.3;
-  var ids = [];
   var nativeDots = useNativeDecor(c);
   if (nativeDots) {
     var dotPts = [];
@@ -557,19 +556,39 @@ reg('xlRepeatBars', function (c) {
       return { 'scale.x': s, 'scale.y': s, alpha: ed > 0.01 ? 1 : 0 };
     });
   }
+  var barPairs = [[], []];
   [-1, 1].forEach(function (sd) {
     var base = sd < 0 ? ax.L0 : ax.L1;
     function X(d) { return cl(base + sd * d * u, m, ax.AM - m); }
     [38, 52].forEach(function (offD, k) {
-      var pA = ax.M(X(offD), mid - hh), pB = ax.M(X(offD), mid + hh);
-      var id = segStroke(c, 'xlRepeat bar ' + sd + '_' + k, pA[0], pA[1], pB[0], pB[1], col, (k ? 9 : 2.2) * u, function (q) {
-        if (!q.ok) return { alpha: 0 };
-        var e = ein(q.t, 0.35, k ? 0.15 : 0.05) * q.o;
-        return { 'scale.x': ax.vert ? e : 1, 'scale.y': ax.vert ? 1 : e, alpha: e > 0.01 ? 1 : 0 };
-      });
-      if (id) ids.push(id);
+      barPairs[k].push([ax.M(X(offD), mid - hh), ax.M(X(offD), mid + hh)]);
     });
-    if (!nativeDots) {
+  });
+  var barCount = 0;
+  [0, 1].forEach(function (k) {
+    var barId = null;
+    barPairs[k].forEach(function (pp) {
+      var pA = pp[0], pB = pp[1], dx = pB[0] - pA[0], dy = pB[1] - pA[1];
+      if (Math.hypot(dx, dy) < 0.5) return;
+      if (barId == null) {
+        barId = segStroke(c, k ? 'xlRepeat bar 2' : 'xlRepeat bar', pA[0], pA[1], pB[0], pB[1], col, (k ? 9 : 2.2) * u, function (q) {
+          if (!q.ok) return { alpha: 0 };
+          var e = ein(q.t, 0.35, k ? 0.15 : 0.05) * q.o;
+          return { 'scale.x': ax.vert ? e : 1, 'scale.y': ax.vert ? 1 : e, alpha: e > 0.01 ? 1 : 0 };
+        });
+        if (barId) barCount++;
+      } else {
+        var sp2 = H.toScene(c, pA[0], pA[1]), node = c.graph.byId[barId];
+        var ox = sp2[0] - node.attrs.position[0], oy = sp2[1] - node.attrs.position[1];
+        node.commands.push(['M', ox, oy], ['L', ox + dx, oy - dy]);
+        barCount++;
+      }
+    });
+  });
+  if (!nativeDots) {
+    [-1, 1].forEach(function (sd) {
+      var base = sd < 0 ? ax.L0 : ax.L1;
+      function X(d) { return cl(base + sd * d * u, m, ax.AM - m); }
       [-1, 1].forEach(function (dy, di) {
         var pt = ax.M(X(20), mid + dy * Math.max(10 * u, sp * 0.14));
         var did = H.circle(c, 'xlRepeat dot ' + sd + '_' + di, pt[0], pt[1], 6 * u, 6 * u, { fill: acc(c), alpha: 1 });
@@ -581,9 +600,9 @@ reg('xlRepeatBars', function (c) {
           return { 'scale.x': s, 'scale.y': s, alpha: ed > 0.01 ? 1 : 0 };
         });
       });
-    }
-  });
-  return { count: ids.length };
+    });
+  }
+  return { count: barCount };
 });
 
 /* 11. xlDoubleRule */
@@ -594,13 +613,22 @@ reg('xlDoubleRule', function (c) {
   var a0 = Math.max(m, ax.L0 - ext), a1 = Math.min(ax.AM - m, ax.L1 + ext), am = (a0 + a1) / 2;
   var g = 16 * u + (ax.C1 - ax.C0) * 0.1, sep = 10 * u, v = (H.p(P, 'v', 0) | 0) % 3, k = v === 1 ? 0.5 : 1;
   var cT = Math.max(m + sep, ax.C0 - g), cB = Math.min(ax.CM - m - sep, ax.C1 + g);
-  [cT - sep, cB + sep].forEach(function (cc, idx) {
+  var thickId = null;
+  [cT - sep, cB + sep].forEach(function (cc) {
     var pA = ax.M(am - (am - a0) * k, cc), pB = ax.M(am + (a1 - am) * k, cc);
-    segStroke(c, 'xlDouble thick ' + idx, pA[0], pA[1], pB[0], pB[1], col, 7 * u, function (q) {
-      if (!q.ok) return { alpha: 0 };
-      var e1 = ein(q.t, 0.5) * q.o;
-      return { 'scale.x': ax.vert ? 1 : Math.max(0.001, e1), 'scale.y': ax.vert ? Math.max(0.001, e1) : 1, alpha: e1 > 0.01 ? 1 : 0 };
-    });
+    var dx = pB[0] - pA[0], dy = pB[1] - pA[1];
+    if (Math.hypot(dx, dy) < 0.5) return;
+    if (thickId == null) {
+      thickId = segStroke(c, 'xlDouble thick', pA[0], pA[1], pB[0], pB[1], col, 7 * u, function (q) {
+        if (!q.ok) return { alpha: 0 };
+        var e1 = ein(q.t, 0.5) * q.o;
+        return { 'scale.x': ax.vert ? 1 : Math.max(0.001, e1), 'scale.y': ax.vert ? Math.max(0.001, e1) : 1, alpha: e1 > 0.01 ? 1 : 0 };
+      });
+    } else if (thickId) {
+      var sp = H.toScene(c, pA[0], pA[1]), node = c.graph.byId[thickId];
+      var ox = sp[0] - node.attrs.position[0], oy = sp[1] - node.attrs.position[1];
+      node.commands.push(['M', ox, oy], ['L', ox + dx, oy - dy]);
+    }
   });
   [cT, cB].forEach(function (cc, idx) {
     var pA = ax.M(idx ? a1 : a0, cc), pB = ax.M(idx ? a0 : a1, cc);
@@ -1124,22 +1152,18 @@ reg('xlBezier', function (c) {
   }
   var curveId = H.poly(c, 'xlBezier curve', cv, false, { stroke: colOf(c, P), width: Math.max(1, 3 * u), alpha: 1 });
   var mA = ax.M(A[0], A[1]), mB = ax.M(B[0], B[1]), mHA = ax.M(HA[0], HA[1]), mHB = ax.M(HB[0], HB[1]);
-  var hLineA = H.line(c, 'xlBezier hA', [mA, mHA], subOf(c), 1.6 * u, 1);
-  var hLineB = H.line(c, 'xlBezier hB', [mB, mHB], subOf(c), 1.6 * u, 1);
-  [mA, mB].forEach(function (pt, idx) {
-    H.rect(c, 'xlBezier anchor ' + idx, pt[0] - 6 * u, pt[1] - 6 * u, 12 * u, 12 * u, { fill: acc(c), alpha: 1 });
-  });
-  [mHA, mHB].forEach(function (pt, idx) {
-    H.circle(c, 'xlBezier knob ' + idx, pt[0], pt[1], 6 * u, 6 * u, { fill: sc.bg, stroke: acc(c), width: 2 * u, alpha: 1 });
-  });
+  var hId = C.shape(c.graph, c.cut, c.cut.id + ' / xlBezier h', c.parent, H.polyCmds(c, [[mA, mHA], [mB, mHB]], false),
+    { stroke: subOf(c), width: Math.max(0.5, 1.6 * u), alpha: 1 });
+  C.shape(c.graph, c.cut, c.cut.id + ' / xlBezier anchor', c.parent,
+    H.rectCmds(c, [[mA[0] - 6 * u, mA[1] - 6 * u, 12 * u, 12 * u], [mB[0] - 6 * u, mB[1] - 6 * u, 12 * u, 12 * u]]), { fill: acc(c), alpha: 1 });
+  C.shape(c.graph, c.cut, c.cut.id + ' / xlBezier knob', c.parent,
+    H.dotCmds(c, [[mHA[0], mHA[1], 6 * u], [mHB[0], mHB[1], 6 * u]]), { fill: sc.bg, stroke: acc(c), width: 2 * u, alpha: 1 });
   C.sample(c.graph, curveId, c.cut.start, c.cut.end, function (f0) {
     var q = phaseOf(c, f0); if (!q.ok) return { alpha: 0 };
     return { alpha: Math.min(1, q.o * 1.5) * ein(q.t, 0.55, 0.2, E.inOutCubic) };
   });
-  [hLineA, hLineB].forEach(function (id) {
-    C.sample(c.graph, id, c.cut.start, c.cut.end, function (f0) {
-      var q = phaseOf(c, f0); return { alpha: q.ok ? Math.min(1, q.o * 1.5) * ein(q.t, 0.3, 0.1) : 0 };
-    });
+  C.sample(c.graph, hId, c.cut.start, c.cut.end, function (f0) {
+    var q = phaseOf(c, f0); return { alpha: q.ok ? Math.min(1, q.o * 1.5) * ein(q.t, 0.3, 0.1) : 0 };
   });
   return { curve: curveId };
 });

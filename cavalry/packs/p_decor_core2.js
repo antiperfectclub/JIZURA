@@ -311,19 +311,20 @@ reg('shimenawa', 'front', function (c) {
     var env = R.env(c, f), e = E.inOutCubic(cl(env.lt / 0.8));
     return { 'scale.x': Math.max(0.01, e), alpha: 0.82 * outE(env) };
   });
-  var ns = 3 + ((H.p(P, 'n', 0) | 0) % 2), paperC = dark(c) ? sc.fg : sc.bg;
+  var ns = 3 + ((H.p(P, 'n', 0) | 0) % 2), paperC = dark(c) ? sc.fg : sc.bg, shideRs = [];
   for (var i = 0; i < ns; i++) {
     var sx = W * (i + 1) / (ns + 1), sy = Y(sx) + TK(sx) / 2, h = shL / 4, rs = [];
     for (var s = 0; s < 4; s++) {
       var dx = (s % 2 ? shW * 0.62 : 0) - shW / 2;
       rs.push([[sx + dx, sy + s * h], [sx + dx + shW, sy + s * h], [sx + dx + shW, sy + (s + 1) * h], [sx + dx, sy + (s + 1) * h]]);
     }
-    var pid = C.shape(c.graph, c.cut, c.cut.id + ' / Shide ' + i, c.parent, H.polyCmds(c, rs, true), { fill: paperC, stroke: dark(c) ? null : sc.fg, width: 1, alpha: 0.94 });
-    C.sample(c.graph, pid, c.cut.start, c.cut.end, function (f) {
-      var env = R.env(c, f), q = E.outBack(cl((env.lt - 0.25) / 0.45), 1.6);
-      return { alpha: 0.94 * cl(q) * outE(env) };
-    });
+    shideRs = shideRs.concat(rs);
   }
+  var pid = C.shape(c.graph, c.cut, c.cut.id + ' / Shide', c.parent, H.polyCmds(c, shideRs, true), { fill: paperC, stroke: dark(c) ? null : sc.fg, width: 1, alpha: 0.94 });
+  C.sample(c.graph, pid, c.cut.start, c.cut.end, function (f) {
+    var env = R.env(c, f), q = E.outBack(cl((env.lt - 0.25) / 0.45), 1.6);
+    return { alpha: 0.94 * cl(q) * outE(env) };
+  });
   return { rope: rope };
 });
 
@@ -895,12 +896,15 @@ reg('punchHoles', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c), m = H.decMG(c), bb = H.decBB(c);
   var r = cl(Math.min(W, Hh) * 0.016, 10 * u, 19 * u), n = (H.p(P, 'v', 0) | 0) % 3 === 2 ? 3 : 2;
   var right = !!P.right, cx = right ? W - m * 0.9 - r : m * 0.9 + r, spc = Math.min(Hh * 0.3, 260 * u) * (n === 3 ? 0.8 : 1);
+  var ringRs = [], holeRs = [];
   for (var i = 0; i < n; i++) {
     var py = Hh / 2 + (i - (n - 1) / 2) * spc;
     if (H.hitBB(cx - r * 2, py - r * 2, cx + r * 2, py + r * 2, bb, 4)) continue;
-    H.circle(c, 'Punch ring ' + i, cx, py, r * 1.85, r * 1.85, { stroke: sc.sub, width: r * 0.75, alpha: 0.18 });
-    H.circle(c, 'Punch hole ' + i, cx, py, r, r, { fill: sc.dim || sc.sub, stroke: sc.fg, width: Math.max(1, 1.2 * u), alpha: 0.92 });
+    ringRs.push([cx, py, r * 1.85]);
+    holeRs.push([cx, py, r]);
   }
+  if (ringRs.length) C.shape(c.graph, c.cut, c.cut.id + ' / Punch ring', c.parent, H.dotCmds(c, ringRs), { stroke: sc.sub, width: r * 0.75, alpha: 0.18 });
+  if (holeRs.length) C.shape(c.graph, c.cut, c.cut.id + ' / Punch hole', c.parent, H.dotCmds(c, holeRs), { fill: sc.dim || sc.sub, stroke: sc.fg, width: Math.max(1, 1.2 * u), alpha: 0.92 });
   return { holes: n };
 });
 
@@ -1442,11 +1446,12 @@ reg('loopArrows', 'front', function (c) {
   var Rr = cl(Math.min(W, Hh) * 0.055, 36 * u, 70 * u), sp = spot(c, bb, Rr * 2.8, Rr * 2.8, P, 22 * u), a0 = sp.ok ? 1 : 0.35;
   var n = 2 + ((H.p(P, 'n', 0) | 0) % 2), dir = P.right ? 1 : -1, rig = c.graph.add('null', c.cut.id + ' / LoopArrows rig', c.parent, c.cut.start, c.cut.end, { position: H.toScene(c, sp.cx, sp.cy) });
   C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) { return { rotation: -(dir * R.env(c, f).ltb * 70) }; });
-  var seg = 360 / n, sw = seg - 38;
+  var seg = 360 / n, sw = seg - 38, arcCmds = [];
   for (var k = 0; k < n; k++) {
-    var a0Deg = k * seg, a1Deg = a0Deg + dir * sw, pts = H.arcPts(0, 0, Rr, a0Deg, a1Deg, 20).map(function (pt, i) { return [i ? 'L' : 'M', pt[0], -pt[1]]; });
-    C.shape(c.graph, c.cut, c.cut.id + ' / Loop arc ' + k, rig, pts, { stroke: sc.fg, width: Math.max(1.4, 2.4 * u), alpha: a0 });
+    var a0Deg = k * seg, a1Deg = a0Deg + dir * sw;
+    H.arcPts(0, 0, Rr, a0Deg, a1Deg, 20).forEach(function (pt, i) { arcCmds.push([i ? 'L' : 'M', pt[0], -pt[1]]); });
   }
+  C.shape(c.graph, c.cut, c.cut.id + ' / Loop arc', rig, arcCmds, { stroke: sc.fg, width: Math.max(1.4, 2.4 * u), alpha: a0 });
   H.circle(c, 'Loop rim', sp.cx, sp.cy, Rr * 1.32, Rr * 1.32, { stroke: sc.sub, width: Math.max(1, 0.8 * u), alpha: 0.35 * a0 });
   H.addText(c, 'Loop count', '\u00d71', sp.cx, sp.cy, Rr * 0.5, { role: 'mono', align: 'center', color: sc.fg });
   return { rig: rig };
@@ -1586,19 +1591,23 @@ reg('toggleSwitch', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc, u = H.decU(c), bb = H.decBB(c);
   var n = 2 + ((H.p(P, 'n', 0) | 0) % 2), th = cl(Math.min(W, Hh) * 0.034, 24 * u, 44 * u), tw = th * 1.8, rowH = th * 1.7, fs = th * 0.58;
   var labs = TOGGLE_LABELS[(H.p(P, 'v', 0) | 0) % TOGGLE_LABELS.length], sp = spot(c, bb, fs * 6 + 16 * u + tw, n * rowH, P, 24 * u), a0 = sp.ok ? 1 : 0.35;
-  var ac = acc(c), knobC = H.lum(ac) > 0.6 ? '#000000' : sc.bg;
+  var ac = acc(c), knobC = H.lum(ac) > 0.6 ? '#000000' : sc.bg, pillCmds = [];
   for (var i = 0; i < n; i++) {
+    var py = sp.y + i * rowH + (rowH - th) / 2, px = sp.x + fs * 6 + 16 * u;
+    pillCmds = pillCmds.concat(H.roundRectCmds(px + tw / 2 - W / 2, Hh / 2 - (py + th / 2), tw, th, th / 2));
+  }
+  C.shape(c.graph, c.cut, c.cut.id + ' / Toggle pill', c.parent, pillCmds, { fill: ac, stroke: ac, width: Math.max(1, 1.2 * u), alpha: a0 });
+  for (var j = 0; j < n; j++) {
     (function (idx) {
       var y = sp.y + idx * rowH + (rowH - th) / 2, x = sp.x + fs * 6 + 16 * u;
       H.addText(c, 'Toggle lbl ' + idx, labs[idx], sp.x, y + th / 2, fs, { role: 'body', align: 'left', color: sc.fg });
-      H.rect(c, 'Toggle pill ' + idx, x, y, tw, th, { fill: ac, stroke: ac, width: Math.max(1, 1.2 * u), round: th / 2, alpha: a0 });
       var kid = C.shape(c.graph, c.cut, c.cut.id + ' / Toggle knob ' + idx, c.parent, G.ellipse(0, 0, th * 0.38, th * 0.38), { fill: knobC, alpha: a0 });
       C.sample(c.graph, kid, c.cut.start, c.cut.end, function (f) {
         var env = R.env(c, f), on = E.outBack(cl((env.lt - 0.45 - idx * 0.32) / 0.25), 1.6);
         var p = H.toScene(c, x + th / 2 + (tw - th) * on, y + th / 2);
         return { 'position.x': p[0], 'position.y': p[1], alpha: a0 * outE(env) };
       });
-    })(i);
+    })(j);
   }
   return { switches: n };
 });
@@ -1654,12 +1663,13 @@ reg('mediaControls', 'front', function (c) {
   var cx = sp.cx, cy = sp.y + Rr * 1.1;
   H.circle(c, 'Media ring', cx, cy, Rr, Rr, { stroke: sc.fg, width: Math.max(1.2, 1.6 * u), alpha: a0 });
   var s = Rr * 0.42;
-  H.rect(c, 'Pause L', cx - s * 0.4, cy - s * 0.5, s * 0.28, s, { fill: sc.fg, alpha: a0 });
-  H.rect(c, 'Pause R', cx + s * 0.12, cy - s * 0.5, s * 0.28, s, { fill: sc.fg, alpha: a0 });
-  [-1, 1].forEach(function (dir) {
+  var pauseRs = [[cx - s * 0.4, cy - s * 0.5, s * 0.28, s], [cx + s * 0.12, cy - s * 0.5, s * 0.28, s]];
+  var skipPs = [-1, 1].map(function (dir) {
     var x = cx + dir * Rr * 2.3, ss = Rr * 0.36;
-    H.poly(c, 'Skip ' + dir, [[x - dir * ss * 0.6, cy - ss], [x + dir * ss * 0.9, cy], [x - dir * ss * 0.6, cy + ss]], true, { fill: sc.fg, alpha: a0 });
+    return [[x - dir * ss * 0.6, cy - ss], [x + dir * ss * 0.9, cy], [x - dir * ss * 0.6, cy + ss]];
   });
+  C.shape(c.graph, c.cut, c.cut.id + ' / Media controls', c.parent,
+    H.rectCmds(c, pauseRs).concat(H.polyCmds(c, skipPs, true)), { fill: sc.fg, alpha: a0 });
   H.addText(c, 'Media time', '0:00 / 3:20', cx, cy + Rr * 1.1 + fs * 1.1, fs, { role: 'mono', align: 'center', color: sc.sub });
   return { controls: cx };
 });
