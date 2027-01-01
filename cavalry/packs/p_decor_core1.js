@@ -163,27 +163,26 @@ reg('reticle', 'front', function (c) {
     var s = (2.1 - 1.1 * lock) * (1 + 0.25 * E.inCubic(env.pOut));
     return { 'scale.x': s, 'scale.y': s, rotation: -((1 - lock) * 140 + env.ltb * 16 + rotOff) };
   });
+  function sampleArcs(f) {
+    var env = R.env(c, f);
+    var lock = E.outExpo(cl(env.lt / 0.6));
+    var on = lock > 0.97 || env.step % 2 === 0;
+    return { alpha: cl(env.lt / 0.12) * outE(env) * (on ? 1 : 0.5) };
+  }
   if (useNativeDecor(c)) {
-    var arcPts = H.arcPts(0, 0, Rr, -28, 28, 12).map(function (pt, idx) { return [idx ? 'L' : 'M', pt[0], -pt[1]]; });
-    var arcSrc = C.shape(c.graph, c.cut, c.cut.id + ' / Reticle arc source', rig, arcPts, { stroke: sc.fg, width: lw, alpha: 1 });
-    c.graph.byId[arcSrc].attrs.hidden = true;
-    var arcDup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Reticle arcs', rig, arcSrc, 'linearDistribution', {
-      'generator.count': 4, 'generator.size': 0, 'generator.direction': 0
-    });
-    C.stagger(c.graph, c.cut, c.cut.id + ' / Reticle arc rotation', arcDup, 0, -270, arcDup, 'shapeRotation');
-    C.sample(c.graph, arcDup, c.cut.start, c.cut.end, function (f) {
-      var env = R.env(c, f);
-      return { alpha: cl(env.lt / 0.12) * outE(env) };
-    });
+    var arcCmds = [];
+    for (var k = 0; k < 4; k++) {
+      H.arcPts(0, 0, Rr, k * 90 - 28, k * 90 + 28, 12).forEach(function (pt, idx) {
+        arcCmds.push([idx ? 'L' : 'M', pt[0], -pt[1]]);
+      });
+    }
+    var arcId = C.shape(c.graph, c.cut, c.cut.id + ' / Reticle arcs', rig, arcCmds, { stroke: sc.fg, width: lw, alpha: 1 });
+    C.sample(c.graph, arcId, c.cut.start, c.cut.end, sampleArcs);
   } else {
     for (var k = 0; k < 4; k++) {
       var pts = H.arcPts(0, 0, Rr, k * 90 - 28, k * 90 + 28, 12).map(function (pt, idx) { return [idx ? 'L' : 'M', pt[0], -pt[1]]; });
       var aid = C.shape(c.graph, c.cut, c.cut.id + ' / Reticle arc ' + k, rig, pts, { stroke: sc.fg, width: lw, alpha: 1 });
-      C.sample(c.graph, aid, c.cut.start, c.cut.end, function (f) {
-        var env = R.env(c, f), lock = E.outExpo(cl(env.lt / 0.6));
-        var on = lock > 0.97 || env.step % 2 === 0;
-        return { alpha: cl(env.lt / 0.12) * outE(env) * (on ? 1 : 0.5) };
-      });
+      C.sample(c.graph, aid, c.cut.start, c.cut.end, sampleArcs);
     }
   }
   var ringPts = H.arcPts(0, 0, Rr * 0.62, 0, 360, 28).map(function (pt, idx) { return [idx ? 'L' : 'M', pt[0], -pt[1]]; });
