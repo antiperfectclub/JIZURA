@@ -4,7 +4,7 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, TAU = H.TAU, DEG = H.DEG;
 
-function useNative(c) {
+function useNativeDecor(c) {
   var hp = c.options && c.options.hostProfile;
   return !(hp && (hp.duplicator === false || hp.subMesh === false));
 }
@@ -56,7 +56,7 @@ reg('stripes', 'back', function (c) {
   });
   var w = Hh * 0.04, col = P.accent ? sc.accent : (sc.dim || sc.sub);
   var stripH = Hh * 0.36, count = 13, span = (count - 1) * w * 2;
-  if (useNative(c)) {
+  if (useNativeDecor(c)) {
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Stripe source', rig, G.rect(-w / 2, -stripH / 2, w, stripH), { fill: col, alpha: 0.9 });
     c.graph.byId[src].attrs.hidden = true;
     var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Decor stripes duplicator', rig, src, 'linearDistribution', {
@@ -306,7 +306,7 @@ reg('dots', 'front', function (c) {
   C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
     return { rotation: -(R.env(c, f).ltb * 20) };
   });
-  if (useNative(c)) {
+  if (useNativeDecor(c)) {
     var baseDot = C.shape(c.graph, c.cut, c.cut.id + ' / Ring dot source', rig, G.ellipse(0, 0, 2.5, 2.5), { fill: sc.fg, alpha: 0.85 });
     c.graph.byId[baseDot].attrs.hidden = true;
     var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Dots ring duplicator', rig, baseDot, 'circleDistribution', {
@@ -378,7 +378,7 @@ reg('slash', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc;
   var seed = pNum(P, 'seed', c.cut.seed || 67), n = Math.min(4, Math.max(1, pNum(P, 'n', 1)));
   var L = Math.hypot(W, Hh), ids = [];
-  if (useNative(c) && n >= 4) {
+  if (useNativeDecor(c) && n >= 4) {
     var rig = c.graph.add('null', c.cut.id + ' / Slash rig', c.parent, c.cut.start, c.cut.end, {});
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Slash source', rig,
       [['M', -L / 2, 0], ['L', L / 2, 0]], { stroke: sc.fg, width: 1.4, alpha: 1 });
@@ -425,7 +425,7 @@ reg('sparks', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc;
   var seed = pNum(P, 'seed', c.cut.seed || 73), n = Math.min(14, Math.max(1, pNum(P, 'n', 6)));
   var ids = [];
-  if (useNative(c) && n >= 4) {
+  if (useNativeDecor(c) && n >= 4) {
     var u = H.decU(c), rad = Hh * 0.0275, cmds = [];
     for (var a = 0; a < 4; a++) {
       var an = a * Math.PI / 4;

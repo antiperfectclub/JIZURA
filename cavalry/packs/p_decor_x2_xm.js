@@ -29,7 +29,7 @@ function dimC(c) {
 function lnC(c) { return H.mixHex(c.sc.bg, c.sc.fg, 0.36); }
 function ein(t, d, delay, ease) { return (ease || E.outExpo)(cl((t - (delay || 0)) / (d || 0.4))); }
 function mod(a, n) { return ((a % n) + n) % n; }
-function useNative(c) {
+function useNativeDecor(c) {
   var hp = c.options && c.options.hostProfile;
   return !(hp && (hp.duplicator === false || hp.subMesh === false));
 }
@@ -179,7 +179,7 @@ reg('xmFuse', 'front', function (c) {
     var p = ptAt(q), scP = H.toScene(c, p[0], p[1]);
     return { 'position.x': scP[0], 'position.y': scP[1], alpha: ph.o };
   });
-  if (useNative(c)) {
+  if (useNativeDecor(c)) {
     var raySrc = C.shape(c.graph, c.cut, c.cut.id + ' / xmFuse ray source', c.parent,
       [['M', 0, 0], ['L', 24 * u, 0]], { stroke: acc(c), width: Math.max(1, 2.4 * u), alpha: 1 });
     c.graph.byId[raySrc].attrs.hidden = true;
@@ -647,7 +647,7 @@ reg('xmBeatSteps', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, sc = c.sc, u = H.decU(c), bb = H.decBB(c), m = H.decMG(c);
   var K = 8, s2 = (P.big ? 40 : 30) * u, g = s2 * 0.55, wid = K * s2 + (K - 1) * g;
   var bd = bandBox(c, bb, s2 * 1.7, P.low, 18 * u), cx = cl(bb.cx, m + wid / 2, W - m - wid / 2), yc = bd.y + bd.h / 2;
-  if (useNative(c)) {
+  if (useNativeDecor(c)) {
     /* 1 outline source + 1 accent source + linearDistribution Duplicators + a
        shapeTimeOffset Stagger replace 16 sampled step layers. The source keys run a
        4 s cycle and each copy is offset by 0.5 s, so the highlight still advances one
