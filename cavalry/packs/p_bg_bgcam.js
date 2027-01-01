@@ -722,6 +722,33 @@ register('starfield', function (c) {
   var vx = Math.cos(ang), vy = Math.sin(ang);
   [[32, 0.0014, 0.006, 0.45], [18, 0.0022, 0.018, 0.65], [10, 0.0034, 0.045, 0.85]].forEach(function (spec, l) {
     var cnt = spec[0], rad = spec[1], sp = spec[2], aB = spec[3], v = U * sp * spd;
+    if (useDup(c)) {
+      /* One hidden star + randomDistribution + random scale/opacity per tier
+         replaces cnt individual twinkling layers; drift stays on the duplicator. */
+      var r0 = Math.max(0.5, U * rad);
+      var cmds0 = l < 2 ? G.rect(-r0, -r0, r0 * 2, r0 * 2) : G.ellipse(0, 0, r0, r0);
+      if (l === 2) {
+        var Ls0 = r0 * 5, th0 = Math.max(0.8, r0 * 0.25);
+        cmds0 = cmds0.concat(G.rect(-Ls0, -th0 / 2, Ls0 * 2, th0), G.rect(-th0 / 2, -Ls0, th0, Ls0 * 2));
+      }
+      var src = C.shape(c.graph, c.cut, c.cut.id + ' / Star source ' + l, c.parent, cmds0, { fill: col, alpha: 1 });
+      c.graph.byId[src].attrs.hidden = true;
+      var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Stars ' + l, c.parent, src, 'randomDistribution', {
+        'generator.count': cnt,
+        'generator.size': [W * 1.05, Hh * 1.05],
+        'generator.randomSeed': (seed + l * 131) | 0
+      });
+      C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Star size ' + l, dup, 0.6, 1.4, (seed + l * 17) | 0, dup, 'shapeScale');
+      C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Star twinkle ' + l, dup,
+        aB * 0.45 * 100, aB * 100, (seed + l * 29) | 0, dup, 'shapeOpacity');
+      V.animate(c, dup, function (e, f) {
+        var t = clk.absTime(f), q = clk.enter(f, 0.9);
+        var span = Math.max(W, Hh) * 1.1;
+        var off = ((t * v) % span) - span / 2;
+        return { 'position.x': off * vx, 'position.y': -off * vy, alpha: q * (dk ? 1 : 0.65) };
+      });
+      return;
+    }
     for (var i = 0; i < cnt; i++) {
       (function (idx) {
         var r = U * rad * (0.6 + 0.8 * N.random(seed, l, idx, 3));
