@@ -162,16 +162,8 @@ function addGlow(graph,cut,textIds,glowAmt,notices,options){
   }
   order.forEach(function(pid){
     var group=byParent[pid];
-    if(useDup&&group.length===1){
-      /* A compacted line is one textShape per Placement group, so one Duplicator can carry
-         the group-level halo instead of cloning a separate layer per glyph. */
-      var hid=halo(group[0]);
-      graph.byId[hid].attrs.hidden=true;
-      var dup=C.duplicator(graph,cut,graph.byId[hid].name+' group',graph.byId[hid].parent,hid,
-        'linearDistribution',{'generator.count':1,'generator.size':0});
-      insertBefore(graph,dup,hid);
-      return;
-    }
+    /* A compacted line is one textShape per Placement group, so the halo is a
+       single stroke copy; a count-1 Duplicator wrapper would only add a layer. */
     group.forEach(halo);
   });
   notices.push(cut.id+': style.glow built as editable stroke halo (blur glow requires hostProfile.glow)');
