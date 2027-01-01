@@ -13,11 +13,6 @@ function reg(key, build) {
   });
 }
 
-function useNativeDecor(c) {
-  var hp = c.options && c.options.hostProfile;
-  return !(hp && (hp.duplicator === false || hp.subMesh === false));
-}
-
 function acc(c) { return H.accCol(c.sc, c.sc.bg, false); }
 function acc2(c) { return H.accCol(c.sc, c.sc.bg, true); }
 function sub(c) { return H.subCol(c.sc, c.sc.bg); }
@@ -546,10 +541,11 @@ reg('xnLevelMeter', function (c) {
   var fs = FS(c) * 0.8, N = 14, sw = 12 * u, sg = 4 * u, shh = 12 * u, rg = 8 * u, lab = fs * 1.4;
   var w = lab + N * (sw + sg), h = shh * 2 + rg + fs * 1.6, sp = spot(c, bb, w, h, P, 22 * u), A = sp.ok ? 1 : 0.3, ac = acc(c), x0 = sp.x + lab;
   var hotFrom = Math.floor(N * 0.75), span = Math.max(1, Math.round(c.comp.fps * 1.1));
+  var useNative = !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
   for (var ch = 0; ch < 2; ch++) {
     var y = sp.y + ch * (shh + rg);
     H.addText(c, 'xnMeter ch ' + ch, ch ? 'R' : 'L', sp.x, y + shh / 2, fs, { role: 'mono', align: 'left', color: sc.fg });
-    if (useNativeDecor(c)) {
+    if (useNative) {
       /* 1 cell source per colour band + linearDistribution Duplicator + shapeTimeOffset
          Stagger replace the 14 sampled cells of each channel. The wave is continuous
          instead of the old per-cell binary lit threshold. */
@@ -817,7 +813,8 @@ reg('xnKeycaps', function (c) {
   if (!ks.length) ks = ['L', 'Y', 'R', 'I', 'C'];
   var k = fs * 2, g = fs * 0.35, n = ks.length, ew = k * 1.8, w = n * (k + g) + ew, h = k + 5 * u;
   var sp = band(c, bb, w, h, P, 22 * u + bb.h * 0.05), A = sp.ok ? 1 : 0.3, ac = acc(c), lw = Math.max(1, 1.3 * u);
-  if (useNativeDecor(c) && n >= 4) {
+  var useNative = !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
+  if (useNative && n >= 5) {
     /* The n letter keys are identical, so 2 sources + 2 linearDistributions carry the
        bases and tops and one shapeTimeOffset Stagger drives the 0.13 s press cascade.
        The press beat is preserved; the fade-in now follows the same cascade (0.13 s step)

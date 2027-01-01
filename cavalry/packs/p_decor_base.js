@@ -4,11 +4,6 @@
 
 var cl = H.cl, mix = H.mix, E = H.E, TAU = H.TAU, DEG = H.DEG;
 
-function useNativeDecor(c) {
-  var hp = c.options && c.options.hostProfile;
-  return !(hp && (hp.duplicator === false || hp.subMesh === false));
-}
-
 function reg(key, layerType, build, diffs) {
   N.register('decor', key, {
     source: 'src/07_decor.js J.DECOR.' + key,
@@ -56,7 +51,8 @@ reg('stripes', 'back', function (c) {
   });
   var w = Hh * 0.04, col = P.accent ? sc.accent : (sc.dim || sc.sub);
   var stripH = Hh * 0.36, count = 13, span = (count - 1) * w * 2;
-  if (useNativeDecor(c)) {
+  var useNative = !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
+  if (useNative) {
     var src = C.shape(c.graph, c.cut, c.cut.id + ' / Stripe source', rig, G.rect(-w / 2, -stripH / 2, w, stripH), { fill: col, alpha: 0.9 });
     c.graph.byId[src].attrs.hidden = true;
     var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Decor stripes duplicator', rig, src, 'linearDistribution', {
@@ -297,23 +293,27 @@ reg('rings', 'front', function (c) {
   return { count: n };
 });
 
-/* 9. dots (front) — Cavalry circleDistribution Duplicator (fallback: 36 dot shapes) */
+/* 9. dots (front) — Cavalry pointDistribution Duplicator (fallback: 36 dot shapes) */
 reg('dots', 'front', function (c) {
   var sc = c.sc, bb = H.decBB(c), Hh = c.comp.height;
   var R0 = Math.max(bb.w, bb.h) * 0.62 + Hh * 0.04, m = 36;
   var sp = H.toScene(c, bb.cx, bb.cy);
   var rig = c.graph.add('null', c.cut.id + ' / Dots ring rig', c.parent, c.cut.start, c.cut.end, { position: sp });
+  var useNative = !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
   C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
     return { rotation: -(R.env(c, f).ltb * 20) };
   });
-  if (useNativeDecor(c)) {
+  if (useNative) {
     var baseDot = C.shape(c.graph, c.cut, c.cut.id + ' / Ring dot source', rig, G.ellipse(0, 0, 2.5, 2.5), { fill: sc.fg, alpha: 0.85 });
     c.graph.byId[baseDot].attrs.hidden = true;
-    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Dots ring duplicator', rig, baseDot, 'circleDistribution', {
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Dots ring duplicator', rig, baseDot, 'pointDistribution', {
       'generator.count': m,
       'generator.radius': R0,
       alpha: 0.85
     });
+    var colors = [];
+    for (var ci = 0; ci < m; ci++) colors.push(ci % 6 === 0 ? sc.accent : sc.fg);
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Ring dot palette', rig, colors, dup, 'colors');
     C.sample(c.graph, dup, c.cut.start, c.cut.end, function (f) {
       return { alpha: 0.85 * inOut(c, f) };
     });
@@ -333,7 +333,7 @@ reg('dots', 'front', function (c) {
     }
     return { rig: rig, count: ids.length };
   }
-}, ['Uses a Cavalry circleDistribution Duplicator (3 layers total) instead of 36 separate dot layers.']);
+}, ['Uses a Cavalry pointDistribution Duplicator and Color Array instead of 36 separate dot layers.']);
 
 /* 10. arrows (front) */
 reg('arrows', 'front', function (c) {
@@ -411,24 +411,24 @@ reg('sparks', 'front', function (c) {
   var P = c.preset.params || {}, W = c.comp.width, Hh = c.comp.height, sc = c.sc;
   var seed = pNum(P, 'seed', c.cut.seed || 73), n = Math.min(14, Math.max(1, pNum(P, 'n', 6)));
   var ids = [];
-  if (useNativeDecor(c) && n >= 7) {
+  var useNative = !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
+  if (useNative && n >= 5) {
     var u = H.decU(c), rad = Hh * 0.0275, cmds = [];
     for (var a = 0; a < 4; a++) {
       var an = a * Math.PI / 4;
       cmds.push(['M', -Math.cos(an) * rad, Math.sin(an) * rad], ['L', Math.cos(an) * rad, -Math.sin(an) * rad]);
     }
-    var rig = c.graph.add('null', c.cut.id + ' / Sparks rig', c.parent, c.cut.start, c.cut.end, {});
-    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Spark source', rig, cmds, {
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / Spark source', c.parent, cmds, {
       stroke: sc.fg, width: Math.max(1.5, rad * 0.14), alpha: 1
     });
     c.graph.byId[src].attrs.hidden = true;
-    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Sparks', rig, src, 'randomDistribution', {
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Sparks', c.parent, src, 'randomDistribution', {
       'generator.count': n, 'generator.size': [W, Hh], 'generator.randomSeed': seed
     });
-    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Spark scale', rig, 0.5, 1.45, seed, dup, 'shapeScale');
-    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Spark rotation', rig, -180, 180, seed + 1, dup, 'shapeRotation');
-    C.colorArray(c.graph, c.cut, c.cut.id + ' / Spark palette', rig, [sc.fg, sc.accent], dup, 'colors');
-    C.sample(c.graph, rig, c.cut.start, c.cut.end, function (f) {
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Spark scale', c.parent, 0.5, 1.45, seed, dup, 'shapeScale');
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / Spark rotation', c.parent, -180, 180, seed + 1, dup, 'shapeRotation');
+    C.colorArray(c.graph, c.cut, c.cut.id + ' / Spark palette', c.parent, [sc.fg, sc.accent], dup, 'colors');
+    C.sample(c.graph, dup, c.cut.start, c.cut.end, function (f) {
       return { alpha: inOut(c, f) };
     });
     return { count: n };

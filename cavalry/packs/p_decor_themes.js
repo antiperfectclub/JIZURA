@@ -24,10 +24,6 @@ function pad2(n) { return String(Math.max(0, Math.floor(n))).padStart(2, '0'); }
 function wrap(v, m) { return ((v % m) + m) % m; }
 function rr(a, b, s, i, k) { return a + (b - a) * R.hash01(s, i, k); }
 function rs(s, i, k) { return R.hash01(s, i, k) * 2 - 1; }
-function useNativeDecor(c) {
-  var hp = c.options && c.options.hostProfile;
-  return !(hp && (hp.duplicator === false || hp.subMesh === false));
-}
 function cutText(c) {
   var src = c.cut.source || {}, n0 = c.cut.nodes && c.cut.nodes[0];
   return String(src.text || (n0 && n0.text) || '').replace(/\s+/g, ' ').trim();
@@ -353,6 +349,27 @@ reg('hrDustBeam', 'src/11p_horror3.js', function (c) {
   var beamId = H.poly(c, 'hrDustBeam beam', polyPts, true, { fill: L, alpha: kBeam });
   C.sample(c.graph, beamId, c.cut.start, c.cut.end, function (f0) { return { alpha: kBeam * H.io(c, f0, 0.8) }; });
   var dustC = darkBg(c) ? L : sc.sub;
+  var useNative = !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
+  if (useNative) {
+    var rig = c.graph.add('null', c.cut.id + ' / hrDustBeam particles rig', c.parent, c.cut.start, c.cut.end, {
+      position: H.toScene(c, x0 + sl / 2, Hh / 2)
+    });
+    var src = C.shape(c.graph, c.cut, c.cut.id + ' / hrDustBeam particle source', rig,
+      G.ellipse(0, 0, Math.max(1, u * 0.0025), Math.max(1, u * 0.0025)), { fill: dustC, alpha: 0.5 });
+    c.graph.byId[src].attrs.hidden = true;
+    var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / hrDustBeam particles', rig, src, 'randomDistribution', {
+      'generator.count': 28, 'generator.size': [Math.max(w0, w1), Hh], 'generator.randomSeed': s
+    });
+    C.randomBehaviour(c.graph, c.cut, c.cut.id + ' / hrDustBeam scale', rig, 0.65, 1.4, s, dup, 'shapeScale');
+    C.stagger(c.graph, c.cut, c.cut.id + ' / hrDustBeam phase', dup, 0, 0.6 * c.comp.fps, dup, 'shapeTimeOffset');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / hrDustBeam drift x', rig,
+      { frequency: 0.2, amplitude: u * 1.2 }, dup, 'shapePosition.x');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / hrDustBeam drift y', rig,
+      { frequency: 0.12, amplitude: u * 3 }, dup, 'shapePosition.y');
+    C.oscillator(c.graph, c.cut, c.cut.id + ' / hrDustBeam shimmer', rig,
+      { frequency: 0.4, amplitude: 0.35, offset: 0.55 }, dup, 'shapeOpacity');
+    C.sample(c.graph, dup, c.cut.start, c.cut.end, function (f0) { return { alpha: H.io(c, f0, 0.8) }; });
+  } else {
   for (var i = 0; i < 28; i++) {
     (function (ii) {
       var baseFy = R.hash01(s, ii, 1), rate = rr(0.008, 0.024, s, ii, 2), fx = R.hash01(s, ii, 3), r = Math.max(1, u * rr(0.0014, 0.0036, s, ii, 4));
@@ -364,6 +381,7 @@ reg('hrDustBeam', 'src/11p_horror3.js', function (c) {
         return { 'position.x': scP[0], 'position.y': scP[1], alpha: cl(a * (0.35 + 0.35 * Math.sin(t * 1.5 + ii)) * (1 - fy * 0.6)) };
       });
     })(i);
+  }
   }
   H.placeBackFrom(c, n0);
   return { x0: x0 };
@@ -1843,7 +1861,8 @@ reg('tzDotLeader', 'src/11p_x2_typoA.js', function (c) {
   var pitch = Math.max(fs * 0.8, Math.abs(xb - xa) / 36), cnt = Math.min(36, Math.max(1, Math.floor(Math.abs(xb - xa) / pitch)));
   var r = Math.max(1.3 * u, fs * 0.08);
   var nDots = cnt + 1, spanX = cnt * pitch;
-  if (useNativeDecor(c) && nDots >= 6) {
+  var useNative = !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
+  if (useNative && nDots >= 5) {
     /* 1 square + linearDistribution + a shapeTimeOffset Stagger replace the per-dot
        reveal loop. The source keys hold a hard step at 0.1 s and the Stagger delays each
        copy by 0.8/cnt s, so the leader still wipes on dot by dot; the wipe pacing is
@@ -2134,7 +2153,8 @@ reg('wzUroko', 'src/11p_x2_waA.js', function (c) {
   var cCol = P.accent ? acc(c) : c.sc.fg, ac = P.accent ? c.sc.fg : acc(c), s0 = wzStartT(c), mo = H.motionAmt(c);
   for (var r = 0; r < rows; r++) {
     var cnt = n - (r % 2), yb = low ? bb.y1 + g0 + (r + 1) * th : bb.y0 - g0 - r * th, col = r % 2 ? ac : cCol;
-    if (useNativeDecor(c) && cnt >= 4) {
+    var useNative = !(c.options && c.options.hostProfile && (c.options.hostProfile.duplicator === false || c.options.hostProfile.subMesh === false));
+    if (useNative && cnt >= 5) {
       /* 1 triangle + linearDistribution + a shapeTimeOffset Stagger replace the row loop.
          The back-ease reveal keeps its per-instance 0.022 s delay through the Stagger; the
          old per-index shimmer phase (-0.5 index) becomes one shared row phase, and the
