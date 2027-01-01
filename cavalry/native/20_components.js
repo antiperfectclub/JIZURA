@@ -187,6 +187,21 @@ function sample(g,id,start,end,fn) {
       else pending[attr]=frame;
     });
   }
+  /* Collapse collinear numeric runs to their endpoints: linear motion needs two
+     keys, not one per frame. Exact (slope equality), so sampled values at every
+     frame are unchanged. Step keys (type 2) and strings are never collapsed. */
+  Object.keys(buf).forEach(function(attr){
+    var pts=buf[attr];
+    if(pts.length<3||pts.some(function(k){return k.tp!==1||typeof k.v!=='number';}))return;
+    var out=[pts[0]];
+    for(var i=1;i<pts.length-1;i++){
+      var a=out[out.length-1],b=pts[i],c=pts[i+1];
+      var slopeAB=(b.v-a.v)/(b.f-a.f),slopeBC=(c.v-b.v)/(c.f-b.f);
+      if(Math.abs(slopeAB-slopeBC)>1e-9*Math.max(1,Math.abs(slopeAB),Math.abs(slopeBC)))out.push(b);
+    }
+    out.push(pts[pts.length-1]);
+    buf[attr]=out;
+  });
   var layer=g.byId[id];
   Object.keys(buf).forEach(function(attr){
     if(layer&&layer.keys&&layer.keys[attr]){

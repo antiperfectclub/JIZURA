@@ -1,4 +1,4 @@
-/* Discrete reference timing by default. Approximate duplicators require explicit opt-in. */
+/* Native duplicator paths by default; legacy loops remain the host fallback. */
 (function (N, C, G, R, V, H) {
 'use strict';
 
@@ -11,9 +11,9 @@ function register(key, build, differences) {
   });
 }
 
-function useExperimentalNativeDecor(c) {
+function useNative(c) {
   var hp = c.options && c.options.hostProfile;
-  return !!(hp && hp.experimentalDecor === true && hp.duplicator !== false && hp.subMesh !== false);
+  return !(hp && (hp.duplicator === false || hp.subMesh === false));
 }
 
 function alpha(c, frame, delay) {
@@ -187,7 +187,7 @@ register('xlLadder', function (c) {
     });
   });
 
-  if (useExperimentalNativeDecor(c) && n + 1 > 3) {
+  if (useNative(c) && n + 1 > 3) {
     // Approximation only. Linear time offsets cannot encode the two moving cubic bounds.
     var rungPts = [axis(0, -half), axis(0, half)];
     var rungSrc = V.line(c, 'Ladder rung source', rungPts, c.sc.fg, Math.max(0.5, 1.6 * u), 1);
@@ -275,7 +275,7 @@ register('tyGlyphBody', function (c) {
     return id;
   }
 
-  if (useExperimentalNativeDecor(c) && n + 1 > 3) {
+  if (useNative(c) && n + 1 > 3) {
     // Follow C.textSubMesh's positive delay convention, preserving fractional frames.
     // Only entry scale is time-shifted. A single alpha track fades every copy together.
     function divisions(side, y, to) {

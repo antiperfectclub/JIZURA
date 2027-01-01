@@ -173,9 +173,9 @@ const before = old && measure(old, true);
 const after = measure(current);
 const procedural = new Set(['stripes', 'dots', 'sparks', 'xlLadder', 'tyGlyphBody', 'hrDustBeam', 'wzUroko']);
 // Guard policy: every decor-pack conversion is native by default (useNative)
-// and falls back only when the host profile disables duplicator/subMesh. Only the
-// requested pack (xlLadder, tyGlyphBody) still requires experimentalDecor opt-in.
-const defaultOn = new Set(['stripes', 'dots', 'sparks', 'hrDustBeam', 'wzUroko',
+// and falls back only when the host profile disables duplicator/subMesh,
+// including the requested pack (xlLadder, tyGlyphBody).
+const defaultOn = new Set(['stripes', 'dots', 'sparks', 'hrDustBeam', 'wzUroko', 'xlLadder', 'tyGlyphBody',
   'hrDrips', 'hzFootprints', 'hzCobweb', 'hzFilmDirt',
   'knSpeedTrail', 'knWordTicks', 'kzImpactTicks', 'kzBounceDot', 'kzChevronRun', 'tzDotLeader']);
 // knWordTicks/kzBounceDot need word timings the assembly context does not supply yet,
@@ -268,7 +268,7 @@ const times = [
 ];
 const flags = [false, true];
 function ladder(a, p) {
-  const [g, , exp] = graphs(a), b = bounds(a);
+  const [, g, exp] = graphs(a), b = bounds(a); // g = legacy rungs, exp = native duplicator
   const { width: w, height: h } = a.composition;
   const sc = a.style.schemes[0], v = p.vertical;
   const axis = (along, cross) => v ? [cross - w / 2, h / 2 - along] : [along - w / 2, h / 2 - cross];
@@ -324,7 +324,7 @@ for (const o of times) for (const vertical of flags) for (const right of flags) 
 
 function glyphBody(o, p = {}) {
   const a = fixture('tyGlyphBody', p, o), b = bounds(a), { height: h, width: w, fps } = a.composition;
-  const [g, , exp] = graphs(a);
+  const [, g, exp] = graphs(a); // g = legacy divisions, exp = native duplicator
   const count = Array.from(a.cuts[0].source.text.replace(/\s/g, '')).length;
   const n = Math.max(1, Math.min(16, count)), gap = 10 + b.h * 0.06, m = p.margin ?? 32.4;
   if (b.h > b.w * 1.3) {
