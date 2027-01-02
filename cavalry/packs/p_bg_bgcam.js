@@ -118,6 +118,28 @@ register('auroraRibbons', function (c) {
     (function (ri) {
       var col = lc[(c0 + ri) % lc.length], dir = ri % 2 ? -1 : 1, ph = (seed % 97) * 0.13 + ri * 2.1;
       var by = Hh * (baseY + ri * 0.1 - 0.05), maxH = Math.max(W, Hh) * 0.34 * (1 - 0.25 * ri / 3);
+      if (useDup(c)) {
+        /* One column pair + linearDistribution; per-column ray/scale variation
+           comes from noise behaviours instead of 44 baked layers per ribbon. */
+        [['outer', G.rect(-cw / 2, 0, cw, maxH), 0.28], ['core', G.rect(-cw / 2, maxH * 0.05, cw, maxH * 0.28), 0.55]]
+        .forEach(function (part, pi) {
+          var src = C.shape(c.graph, c.cut, c.cut.id + ' / Aurora ' + part[0] + ' source ' + ri, c.parent,
+            part[1], { fill: col, alpha: 1 });
+          c.graph.byId[src].attrs.hidden = true;
+          var dup = C.duplicator(c.graph, c.cut, c.cut.id + ' / Aurora ' + part[0] + ' ' + ri, c.parent, src,
+            'linearDistribution', { 'generator.count': Ncol, 'generator.size': W - W / Ncol, 'generator.direction': 0 });
+          C.noiseBehaviour(c.graph, c.cut, c.cut.id + ' / Aurora ray ' + ri + '_' + pi, dup,
+            { frequency: 2.2, amplitude: k * part[2] * 50, seed: (seed + ri * 31 + pi) | 0 }, dup, 'shapeOpacity');
+          C.noiseBehaviour(c.graph, c.cut, c.cut.id + ' / Aurora height ' + ri + '_' + pi, dup,
+            { frequency: 0.35, amplitude: 0.22, seed: (seed + ri * 13 + 5 + pi) | 0 }, dup, 'shapeScale.y');
+          V.animate(c, dup, function (e, f) {
+            var t = clk.absTime(f), q = clk.enter(f, 1.2);
+            var y = by + Hh * 0.07 * Math.sin(t * 0.3 * dir + ph);
+            return { 'position.y': Hh / 2 - y, 'scale.y': Math.max(0.05, 0.82 * (0.8 + 0.2 * q)), alpha: cl(k * q * part[2]) };
+          });
+        });
+        return;
+      }
       for (var i = 0; i < Ncol; i++) {
         (function (ci) {
           var u = (ci + 0.5) / Ncol, xScene = (ci + 0.5) * (W / Ncol) - W / 2;
